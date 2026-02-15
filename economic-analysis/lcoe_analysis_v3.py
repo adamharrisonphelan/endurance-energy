@@ -549,7 +549,7 @@ COUNTRY_WS_RATIO = {
                                      # but Turkey's retail is artificially suppressed;
                                      # use 0.55 for industrial-heavy regulated market
     "UKRAINE":              0.55,    # State-regulated, wartime subsidies
-    "GEORGIA":              0.50,    # Hydro-heavy, regulated, low taxes
+    "GEORGIA":              0.30,    # 80%+ hydro, low taxes (Deregulated/Green Hydro class)
 
     # ── East Asia: regulated, state-utility dominated ──
     "SOUTH KOREA":          0.65,    # KEPCO SMP ~KRW126 vs industrial KRW155 → ~0.81
