@@ -25,7 +25,7 @@ import numpy as np
 from pathlib import Path
 import pyproj
 from shapely.geometry import Point, box
-from shapely.ops import transform as shapely_transform
+from shapely.ops import transform as shapely_transform, nearest_points
 from shapely.strtree import STRtree
 import matplotlib
 matplotlib.use("Agg")
@@ -334,6 +334,36 @@ def haversine_matrix(lons1, lats1, lons2, lats2):
     a = np.sin(dlat / 2)**2 + np.cos(lat1) * np.cos(lat2) * np.sin(dlon / 2)**2
     return R * 2 * np.arcsin(np.sqrt(a))
 
+import math
+
+def _haversine_single(lat1, lon1, lat2, lon2):
+    """Haversine distance between two points in km."""
+    R = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (math.sin(dlat / 2)**2 +
+         math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
+         math.sin(dlon / 2)**2)
+    return R * 2 * math.asin(math.sqrt(a))
+
+def assign_regional_zone(country_upper, landing_lat, landing_lon):
+    """Assign a regional pricing zone for multi-zone countries.
+    Uses nearest-anchor-point logic: the cable landing point is assigned
+    to whichever zone's coastal anchor is geographically closest.
+    Returns (zone_code, zone_dict) or (None, None) if no zones defined.
+    """
+    zones = REGIONAL_ZONES.get(country_upper)
+    if not zones:
+        return None, None
+    best_zone, best_dist = None, float('inf')
+    for z in zones:
+        d = _haversine_single(landing_lat, landing_lon,
+                              z["anchor_lat"], z["anchor_lon"])
+        if d < best_dist:
+            best_dist = d
+            best_zone = z
+    return best_zone["code"], best_zone
+
 
 ###############################################################################
 # SECTION 0e — COUNTRY ELECTRICITY CONSUMPTION (TWh/yr)
@@ -401,10 +431,12 @@ COUNTRY_CONSUMPTION_TWH = {
 }
 
 
-def get_grid_demand_mw(ba_code, country_name, is_us, ba_demand_map_ref=None):
+def get_grid_demand_mw(ba_code, country_name, is_us,
+                       ba_demand_map_ref=None, zone_code=None):
     """Return average baseload demand in MW for plant sizing.
     US: uses BA-level EIA-861 baseload demand.
-    Non-US: uses country-level total consumption × baseload factor.
+    Non-US with zone: uses zone-level consumption from REGIONAL_ZONES.
+    Non-US without zone: uses country-level total consumption × baseload factor.
     """
     if is_us and ba_demand_map_ref is not None:
         # ba_demand_map already contains baseload-adjusted MWh/yr
@@ -415,8 +447,15 @@ def get_grid_demand_mw(ba_code, country_name, is_us, ba_demand_map_ref=None):
                 demand_mwh = ba_demand_map_ref.get(alias)
         if demand_mwh is not None and not np.isnan(demand_mwh):
             return demand_mwh / 8760   # MWh/yr → avg MW
-    # Non-US: country-level
+    # Non-US: check regional zone consumption first
     cn_upper = str(country_name).upper()
+    if zone_code and cn_upper in REGIONAL_ZONES:
+        zone_dict = next(
+            (z for z in REGIONAL_ZONES[cn_upper] if z["code"] == zone_code), None)
+        if zone_dict and zone_dict.get("consumption_twh"):
+            twh = zone_dict["consumption_twh"]
+            return twh * 1e6 / 8760 * BASELOAD_FACTOR
+    # Country-level fallback
     twh = COUNTRY_CONSUMPTION_TWH.get(cn_upper)
     if twh is not None and twh > 0:
         return twh * 1e6 / 8760 * BASELOAD_FACTOR
@@ -520,6 +559,35 @@ for col in ["RetailPrice", "WholesalePrice"]:
 google_ws["cn"] = google_ws["Name"].str.upper()
 google_ws["WholesalePrice_MWh"] = google_ws["WholesalePrice"] * 1000
 
+# 2e. EMBER European wholesale electricity prices (direct market data)
+# Source: ENTSO-E day-ahead auction prices, CC-BY-4.0
+# This is the highest-quality wholesale data — actual exchange-cleared prices.
+_ember_path = DATA_DIR / "ember_eu_wholesale_monthly.csv"
+if _ember_path.exists():
+    _ember_raw = pd.read_csv(_ember_path)
+    _ember_raw["Date"] = pd.to_datetime(_ember_raw["Date"])
+    # Use most recent full year of data
+    _latest_yr = _ember_raw["Date"].dt.year.max()
+    if _ember_raw[_ember_raw["Date"].dt.year == _latest_yr]["Date"].dt.month.nunique() < 6:
+        _latest_yr -= 1   # not enough months — fall back to prior year
+    _ember_yr = _ember_raw[_ember_raw["Date"].dt.year == _latest_yr]
+    EUR_USD = 1.08     # approximate 2024 average EUR/USD rate
+    ember_ws = (_ember_yr.groupby("Country")["Price (EUR/MWhe)"]
+                .mean().mul(EUR_USD).to_frame("wholesale_usd_mwh"))
+    ember_ws["cn"] = ember_ws.index.str.upper()
+    # Fix name mismatches vs Natural Earth
+    _ember_name_map = {
+        "CZECHIA": "CZECH REPUBLIC",
+        "UNITED KINGDOM": "UNITED KINGDOM",
+    }
+    ember_ws["cn"] = ember_ws["cn"].replace(_ember_name_map)
+    ember_ws = ember_ws.set_index("cn")
+    print(f"  EMBER: {len(ember_ws)} European countries with {_latest_yr} wholesale data")
+else:
+    ember_ws = pd.DataFrame(columns=["wholesale_usd_mwh"])
+    ember_ws.index.name = "cn"
+    print("  EMBER: data file not found — skipping")
+
 # ── Grid-class-specific wholesale-to-retail ratios ──────────────────────────
 # Replaces the flat 0.45 assumption for Tier 2 (globpetro) countries.
 # Ratios are based on the grid classification framework used in
@@ -579,25 +647,209 @@ COUNTRY_WS_RATIO = {
     "N. CYPRUS":            0.60,    # Turkey-connected, diesel supplemented
 }
 
-# ── Manual wholesale prices for countries missing from BOTH price CSVs ──────
-# These are direct estimates from research, not derived from retail × ratio.
-# Sources: World Bank, IEA, Climatescope, regional exchange data
-MANUAL_WHOLESALE = {
-    "LIBERIA":              (212.0,   "manual (World Bank retail×0.45)"),
-    "CÔTE D'IVOIRE":        ( 55.0,   "manual (IEA/WB ~$120/MWh retail × 0.45)"),
-    "GUINEA":               ( 72.0,   "manual (WB ~$160/MWh retail × 0.45)"),
-    "GUYANA":               ( 85.0,   "manual (GPL tariff ~$190/MWh × 0.45)"),
-    "NORTH MACEDONIA":      ( 85.0,   "manual (Balkan regional ~€80/MWh)"),
-    "KOSOVO":               ( 90.0,   "manual (ALPEX 2024 ~€90/MWh)"),
-    "MONTENEGRO":           ( 85.0,   "manual (Balkan regional ~€80/MWh)"),
-    "PALESTINE":            ( 70.0,   "manual (IEC tariff-based)"),
-    "N. CYPRUS":            (100.0,   "manual (Turkey-connected, diesel backup)"),
-    "NORTH KOREA":          ( 50.0,   "manual (minimal market, state-set)"),
-    "PUERTO RICO":          ( 90.0,   "manual (LUMA ~$200/MWh retail × 0.45)"),
-    "SOLOMON IS.":          (250.0,   "manual (diesel island, high cost)"),
-    "SOLOMON ISLANDS":      (250.0,   "manual (diesel island, high cost)"),
-    "NEW CALEDONIA":        (120.0,   "manual (French territory, diesel/nickel)"),
+# ── Direct wholesale prices from market research ────────────────────────────
+# These bypass the retail × ratio estimation entirely.
+# Priority: EMBER (European) > DIRECT_WHOLESALE > google_ws > globpetro×ratio
+# Sources: JEPX, KEPCO SMP, AEMO NEM, IEA, WESM, CENACE, CCEE, XM, COES, AESO
+# All prices updated to 2025 where credible data is available.
+DIRECT_WHOLESALE = {
+    # ── Asia-Pacific ──
+    "JAPAN":                ( 82.0,   "JEPX FY2025 avg ¥12.2/kWh (Shulman Advisory)"),
+    "SOUTH KOREA":          ( 83.0,   "KEPCO SMP Q3 2025 KRW118/kWh"),
+    "TAIWAN":               (170.0,   "Taipower geothermal FIT 2025 NT$5.20/kWh (>2MW, MOEA)"),
+    "AUSTRALIA":            ( 58.0,   "AEMO NEM 2025 avg AUD$90 (quarterly reports)"),
+    "NEW ZEALAND":          ( 85.0,   "NZ EA 2025 — highly volatile, est ~NZD$140 avg"),
+    "CHINA":                ( 60.0,   "on-grid benchmark 2025 ~CNY 0.43/kWh (Carbon Brief)"),
+    "INDIA":                ( 45.0,   "IEX 2025 avg — H1 $51, Q4 ~$36 (IEA Mid-Year)"),
+    "INDONESIA":            ( 78.0,   "PLN BPP 2025 ~IDR 1200/kWh (IEEFA/ESDM)"),
+    "PHILIPPINES":          ( 75.0,   "WESM Jan-Nov 2025 avg PHP4320/MWh (IEMOP)"),
+    # ── Americas ──
+    "MEXICO":               ( 55.0,   "CENACE MDA — no 2025 annual avg yet, est stable"),
+    "BRAZIL":               ( 40.0,   "CCEE PLD 2025 — volatile, ~BRL165 avg (CEIC)"),
+    "CHILE":                ( 95.0,   "CMg May 2025 ~CLP90.7/kWh industrial (Intratec)"),
+    "COLOMBIA":             ( 34.0,   "XM Jul 2025 avg COP138/kWh (xm.com.co)"),
+    "PERU":                 ( 30.0,   "COES Q1 2025 avg $29.5/MWh (coes.org.pe)"),
+    "CANADA":               ( 30.0,   "AESO 2025 ~CAD40/MWh, IESO ~CAD53 (Alberta MSA)"),
+    "ICELAND":              ( 25.0,   "Landsvirkjun — no public 2025 data, hydro/geothermal"),
+    # ── Middle East / Africa / Europe ──
+    "SAUDI ARABIA":         ( 20.0,   "SEC regulated tariff, heavily subsidized"),
+    "RUSSIA":               ( 23.0,   "ETS zone 1 Oct 2025 RUB2120/MWh (Interfax)"),
+    # ── Smaller / no-market countries (retail-derived, less volatile) ──
+    "LIBERIA":              (212.0,   "World Bank retail×0.45"),
+    "CÔTE D'IVOIRE":        ( 55.0,   "IEA/WB ~$120 retail × 0.45"),
+    "GUINEA":               ( 72.0,   "WB ~$160 retail × 0.45"),
+    "GUYANA":               ( 85.0,   "GPL tariff ~$190 × 0.45"),
+    "NORTH MACEDONIA":      ( 85.0,   "Balkan regional ~€80/MWh"),
+    "KOSOVO":               ( 90.0,   "ALPEX ~€90/MWh"),
+    "MONTENEGRO":           ( 85.0,   "Balkan regional ~€80/MWh"),
+    "PALESTINE":            ( 70.0,   "IEC tariff-based"),
+    "N. CYPRUS":            (100.0,   "Turkey-connected, diesel backup"),
+    "NORTH KOREA":          ( 50.0,   "minimal market, state-set"),
+    "PUERTO RICO":          ( 90.0,   "LUMA ~$200 retail × 0.45"),
+    "SOLOMON IS.":          (250.0,   "diesel island, high cost"),
+    "SOLOMON ISLANDS":      (250.0,   "diesel island, high cost"),
+    "NEW CALEDONIA":        (120.0,   "French territory, diesel/nickel"),
     # Antarctica: no commercial electricity market — intentionally stays NaN
+}
+# Backwards-compat alias
+MANUAL_WHOLESALE = DIRECT_WHOLESALE
+
+###############################################################################
+# REGIONAL WHOLESALE ZONES — multi-zone countries with 2025 sub-national prices
+# Each zone: code, name, anchor_lat/lon (coastal reference for nearest-zone
+# assignment), wholesale_usd_mwh, source, consumption_twh (for plant sizing).
+###############################################################################
+REGIONAL_ZONES = {
+    # ── Australia (AEMO NEM 2025 quarterly reports, annual avg) ──
+    "AUSTRALIA": [
+        {"code": "AU-NSW", "name": "New South Wales (NEM)",
+         "anchor_lat": -33.86, "anchor_lon": 151.21,
+         "wholesale_usd_mwh": 68.0, "source": "AEMO NEM NSW 2025 AUD$106",
+         "consumption_twh": 72.0},
+        {"code": "AU-VIC", "name": "Victoria (NEM)",
+         "anchor_lat": -38.25, "anchor_lon": 144.96,
+         "wholesale_usd_mwh": 52.0, "source": "AEMO NEM VIC 2025 AUD$80",
+         "consumption_twh": 45.0},
+        {"code": "AU-QLD", "name": "Queensland (NEM)",
+         "anchor_lat": -27.47, "anchor_lon": 153.03,
+         "wholesale_usd_mwh": 56.0, "source": "AEMO NEM QLD 2025 AUD$87",
+         "consumption_twh": 55.0},
+        {"code": "AU-SA",  "name": "South Australia (NEM)",
+         "anchor_lat": -34.93, "anchor_lon": 138.60,
+         "wholesale_usd_mwh": 59.0, "source": "AEMO NEM SA 2025 AUD$92",
+         "consumption_twh": 12.0},
+        {"code": "AU-TAS", "name": "Tasmania (NEM)",
+         "anchor_lat": -42.88, "anchor_lon": 147.33,
+         "wholesale_usd_mwh": 63.0, "source": "AEMO NEM TAS 2025 AUD$97",
+         "consumption_twh": 10.0},
+        {"code": "AU-WA",  "name": "Western Australia (SWIS)",
+         "anchor_lat": -31.95, "anchor_lon": 115.86,
+         "wholesale_usd_mwh": 66.0, "source": "AEMO WEM 2025 AUD$102",
+         "consumption_twh": 35.0},
+    ],
+    # ── Japan (JEPX area prices, Jan 2026 monthly avg as proxy for FY2025) ──
+    "JAPAN": [
+        {"code": "JP-HKD", "name": "Hokkaido",
+         "anchor_lat": 42.33, "anchor_lon": 141.00,
+         "wholesale_usd_mwh": 91.0, "source": "JEPX Hokkaido ¥13.63/kWh",
+         "consumption_twh": 32.0},
+        {"code": "JP-THK", "name": "Tohoku",
+         "anchor_lat": 38.27, "anchor_lon": 140.87,
+         "wholesale_usd_mwh": 79.0, "source": "JEPX Tohoku ¥11.84/kWh",
+         "consumption_twh": 72.0},
+        {"code": "JP-TKY", "name": "Tokyo",
+         "anchor_lat": 35.45, "anchor_lon": 139.64,
+         "wholesale_usd_mwh": 80.0, "source": "JEPX Tokyo ¥12.07/kWh",
+         "consumption_twh": 280.0},
+        {"code": "JP-CHB", "name": "Chubu",
+         "anchor_lat": 34.97, "anchor_lon": 136.91,
+         "wholesale_usd_mwh": 78.0, "source": "JEPX Chubu ¥11.67/kWh",
+         "consumption_twh": 130.0},
+        {"code": "JP-HRK", "name": "Hokuriku",
+         "anchor_lat": 36.59, "anchor_lon": 136.63,
+         "wholesale_usd_mwh": 72.0, "source": "JEPX Hokuriku ¥10.79/kWh",
+         "consumption_twh": 28.0},
+        {"code": "JP-KNS", "name": "Kansai",
+         "anchor_lat": 34.69, "anchor_lon": 135.20,
+         "wholesale_usd_mwh": 70.0, "source": "JEPX Kansai ¥10.49/kWh",
+         "consumption_twh": 140.0},
+        {"code": "JP-CGK", "name": "Chugoku",
+         "anchor_lat": 34.40, "anchor_lon": 132.46,
+         "wholesale_usd_mwh": 70.0, "source": "JEPX Chugoku ¥10.47/kWh",
+         "consumption_twh": 55.0},
+        {"code": "JP-SKK", "name": "Shikoku",
+         "anchor_lat": 33.84, "anchor_lon": 132.77,
+         "wholesale_usd_mwh": 59.0, "source": "JEPX Shikoku ¥8.91/kWh",
+         "consumption_twh": 27.0},
+        {"code": "JP-KYU", "name": "Kyushu",
+         "anchor_lat": 33.59, "anchor_lon": 130.40,
+         "wholesale_usd_mwh": 69.0, "source": "JEPX Kyushu ¥10.33/kWh",
+         "consumption_twh": 85.0},
+        {"code": "JP-OKN", "name": "Okinawa",
+         "anchor_lat": 26.33, "anchor_lon": 127.80,
+         "wholesale_usd_mwh": 120.0, "source": "OEPC regulated (isolated island)",
+         "consumption_twh": 7.5},
+    ],
+    # ── China (NDRC benchmarks + provincial spot markets, 2025 on-grid) ──
+    "CHINA": [
+        {"code": "CN-NE",  "name": "Northeast Grid",
+         "anchor_lat": 38.92, "anchor_lon": 121.64,
+         "wholesale_usd_mwh": 51.0, "source": "NDRC NE ~CNY0.37/kWh",
+         "consumption_twh": 510.0},
+        {"code": "CN-N",   "name": "North Grid",
+         "anchor_lat": 39.08, "anchor_lon": 117.72,
+         "wholesale_usd_mwh": 56.0, "source": "NDRC North ~CNY0.40/kWh",
+         "consumption_twh": 1520.0},
+        {"code": "CN-E",   "name": "East Grid",
+         "anchor_lat": 31.23, "anchor_lon": 121.47,
+         "wholesale_usd_mwh": 60.0, "source": "NDRC East ~CNY0.43/kWh",
+         "consumption_twh": 2200.0},
+        {"code": "CN-C",   "name": "Central Grid",
+         "anchor_lat": 30.57, "anchor_lon": 114.30,
+         "wholesale_usd_mwh": 53.0, "source": "NDRC Central ~CNY0.38/kWh",
+         "consumption_twh": 1100.0},
+        {"code": "CN-S",   "name": "South Grid",
+         "anchor_lat": 23.12, "anchor_lon": 113.26,
+         "wholesale_usd_mwh": 56.0, "source": "Guangdong spot 2025 ~CNY0.40",
+         "consumption_twh": 1450.0},
+        {"code": "CN-NW",  "name": "Northwest Grid",
+         "anchor_lat": 36.06, "anchor_lon": 103.83,
+         "wholesale_usd_mwh": 42.0, "source": "NDRC NW ~CNY0.30/kWh",
+         "consumption_twh": 850.0},
+    ],
+    # ── Canada (AESO, IESO, HQ, BC Hydro, 2025) ──
+    "CANADA": [
+        {"code": "CA-BC",  "name": "British Columbia",
+         "anchor_lat": 49.29, "anchor_lon": -123.12,
+         "wholesale_usd_mwh": 28.0, "source": "BC Hydro ~CAD38/MWh",
+         "consumption_twh": 60.0},
+        {"code": "CA-AB",  "name": "Alberta",
+         "anchor_lat": 51.05, "anchor_lon": -114.07,
+         "wholesale_usd_mwh": 33.0, "source": "AESO pool 2025 ~CAD45/MWh",
+         "consumption_twh": 85.0},
+        {"code": "CA-ON",  "name": "Ontario",
+         "anchor_lat": 43.65, "anchor_lon": -79.38,
+         "wholesale_usd_mwh": 25.0, "source": "IESO OEMP 2025 ~CAD35/MWh",
+         "consumption_twh": 140.0},
+        {"code": "CA-QC",  "name": "Quebec",
+         "anchor_lat": 46.81, "anchor_lon": -71.22,
+         "wholesale_usd_mwh": 29.0, "source": "HQ heritage pool ~CAD40/MWh",
+         "consumption_twh": 185.0},
+        {"code": "CA-MT",  "name": "Maritimes",
+         "anchor_lat": 44.65, "anchor_lon": -63.57,
+         "wholesale_usd_mwh": 49.0, "source": "NB Power/NSPI ~CAD68/MWh",
+         "consumption_twh": 30.0},
+    ],
+    # ── Brazil (CCEE PLD submarkets, 2025 est) ──
+    "BRAZIL": [
+        {"code": "BR-SE",  "name": "Southeast/Center-West",
+         "anchor_lat": -22.91, "anchor_lon": -43.17,
+         "wholesale_usd_mwh": 28.0, "source": "CCEE PLD SE/CO 2025",
+         "consumption_twh": 340.0},
+        {"code": "BR-S",   "name": "South",
+         "anchor_lat": -27.59, "anchor_lon": -48.55,
+         "wholesale_usd_mwh": 28.0, "source": "CCEE PLD S 2025",
+         "consumption_twh": 100.0},
+        {"code": "BR-NE",  "name": "Northeast",
+         "anchor_lat": -8.05,  "anchor_lon": -34.87,
+         "wholesale_usd_mwh": 23.0, "source": "CCEE PLD NE 2025 (wind surplus)",
+         "consumption_twh": 95.0},
+        {"code": "BR-N",   "name": "North",
+         "anchor_lat": -1.46,  "anchor_lon": -48.50,
+         "wholesale_usd_mwh": 27.0, "source": "CCEE PLD N 2025",
+         "consumption_twh": 45.0},
+    ],
+    # ── Russia (ETS wholesale zones, 2025) ──
+    "RUSSIA": [
+        {"code": "RU-EU",  "name": "European/Urals Zone",
+         "anchor_lat": 59.93, "anchor_lon": 30.32,
+         "wholesale_usd_mwh": 23.0, "source": "ETS zone 1 2025 ~RUB2100/MWh",
+         "consumption_twh": 720.0},
+        {"code": "RU-SIB", "name": "Siberia Zone",
+         "anchor_lat": 56.50, "anchor_lon": 85.00,
+         "wholesale_usd_mwh": 17.0, "source": "ETS zone 2 2025 ~RUB1600/MWh",
+         "consumption_twh": 280.0},
+    ],
 }
 
 ###############################################################################
@@ -738,12 +990,16 @@ for i in range(len(gdf_vents)):
         d_km_val = dist_km(pt, c_geom)
         if d_km_val <= MAX_CABLE_DISTANCE_KM:
             c_row = ws_world.iloc[c_pos]
+            # Compute cable landing point on this country's coastline
+            _, landing_pt = nearest_points(pt, c_geom)
             vent_country_rows.append({
                 "vent_idx": vent_idx,
                 "vent_i": i,
                 "country_name": c_row["NAME"],
                 "country_iso3": c_row["ISO_A3"] if "ISO_A3" in ws_world.columns else "",
                 "shore_distance_km": d_km_val,
+                "landing_lat": landing_pt.y,
+                "landing_lon": landing_pt.x,
             })
             found_any = True
 
@@ -751,12 +1007,15 @@ for i in range(len(gdf_vents)):
     if not found_any:
         d = ws_world.geometry.distance(pt)
         mi = d.idxmin()
+        _, landing_pt = nearest_points(pt, ws_world.loc[mi, "geometry"])
         vent_country_rows.append({
             "vent_idx": vent_idx,
             "vent_i": i,
             "country_name": ws_world.loc[mi, "NAME"],
             "country_iso3": ws_world.loc[mi, "ISO_A3"] if "ISO_A3" in ws_world.columns else "",
             "shore_distance_km": dist_km(pt, ws_world.loc[mi, "geometry"]),
+            "landing_lat": landing_pt.y,
+            "landing_lon": landing_pt.x,
         })
 
 pairs_df = pd.DataFrame(vent_country_rows)
@@ -814,6 +1073,32 @@ pairs_df["substation_kv"]      = sub_kvs_p
 pairs_df["ba_code"]            = ba_codes_p
 pairs_df["ba_name"]            = ba_names_p
 
+# ── 4c. Regional zone assignment for multi-zone countries ──────────────────
+print("  Assigning regional zones for multi-zone countries...")
+zone_codes_p, zone_names_p = [], []
+for _, pair in pairs_df.iterrows():
+    cn = str(pair["country_name"]).upper()
+    if cn in REGIONAL_ZONES and pd.notna(pair.get("landing_lat")):
+        zcode, zdict = assign_regional_zone(
+            cn, pair["landing_lat"], pair["landing_lon"])
+        zone_codes_p.append(zcode)
+        zone_names_p.append(zdict["name"] if zdict else "")
+    else:
+        zone_codes_p.append(None)
+        zone_names_p.append("")
+
+pairs_df["zone_code"] = zone_codes_p
+pairs_df["zone_name"] = zone_names_p
+
+_zone_counts = pairs_df[pairs_df["zone_code"].notna()]["zone_code"].value_counts()
+if len(_zone_counts):
+    print(f"  Zone assignments ({len(_zone_counts)} zones across "
+          f"{pairs_df[pairs_df['zone_code'].notna()]['country_name'].str.upper().nunique()} countries):")
+    for zc, cnt in _zone_counts.head(15).items():
+        print(f"    {zc:10s}  {cnt:3d} pairs")
+    if len(_zone_counts) > 15:
+        print(f"    ... and {len(_zone_counts) - 15} more zones")
+
 ###############################################################################
 # SECTION 5 — WHOLESALE PRICE RESOLUTION (per vent-country pair)
 ###############################################################################
@@ -837,28 +1122,66 @@ def get_wholesale_for_ba(ba_code):
         return row.iloc[0]["implied_retail_MWh"] * 0.45, f"861-retail×0.45 ({lookup_code})"
     return np.nan, None
 
+# Wholesale price resolution waterfall (highest quality first):
+#   1. EMBER — actual European exchange day-ahead prices (31 countries)
+#   2. REGIONAL_ZONES — sub-national zone prices (AU, JP, CN, CA, BR, RU)
+#   3. DIRECT_WHOLESALE — researched national market prices
+#   4. US BA — ICE hub / EIA-861 prices (US Balancing Authorities)
+#   5. google_ws — WholesaleEstimates.csv (grid-class ratios, 112 countries)
+#   6. globpetro×ratio — GlobalPetro retail × grid-class-specific ratio (fallback)
 ws_prices_p, ws_sources_p = [], []
+_src_counts = {}
+
 for _, pair in pairs_df.iterrows():
     country = pair["country_name"]
-    if "United States" in str(country):
+    cn = str(country).upper()
+    p, s = np.nan, None
+
+    # Tier 1: EMBER direct wholesale (European exchange data)
+    if cn in ember_ws.index:
+        p = ember_ws.loc[cn, "wholesale_usd_mwh"]
+        s = "ember"
+    # Tier 2: Regional zone pricing (multi-zone countries)
+    elif cn in REGIONAL_ZONES and pair.get("zone_code"):
+        zone_dict = next(
+            (z for z in REGIONAL_ZONES[cn] if z["code"] == pair["zone_code"]),
+            None)
+        if zone_dict:
+            p = zone_dict["wholesale_usd_mwh"]
+            s = f"regional ({zone_dict['source']})"
+        elif cn in DIRECT_WHOLESALE:
+            p, s = DIRECT_WHOLESALE[cn]
+            s = f"direct ({s})"
+    # Tier 3: DIRECT_WHOLESALE (flat national for non-zoned countries)
+    elif cn in DIRECT_WHOLESALE:
+        p, s = DIRECT_WHOLESALE[cn]
+        s = f"direct ({s})"
+    # Tier 4: US BA-level pricing
+    elif "United States" in str(country):
         p, s = get_wholesale_for_ba(pair["ba_code"])
+    # Tier 5: google_ws (WholesaleEstimates.csv)
     else:
-        cn = str(country).upper()
         row = google_ws[google_ws["cn"] == cn]
         if len(row) and pd.notna(row.iloc[0]["WholesalePrice_MWh"]):
             p, s = row.iloc[0]["WholesalePrice_MWh"], "google_ws"
         else:
+            # Tier 6: globpetro retail × grid-class ratio
             gp = globpetro[globpetro["cn"] == cn]
             if len(gp) and pd.notna(gp.iloc[0]["Avg_MWh"]):
                 ratio = COUNTRY_WS_RATIO.get(cn, 0.45)
                 p = gp.iloc[0]["Avg_MWh"] * ratio
                 s = f"globpetro×{ratio:.2f}"
-            elif cn in MANUAL_WHOLESALE:
-                p, s = MANUAL_WHOLESALE[cn]
-            else:
-                p, s = np.nan, None
+
     ws_prices_p.append(p)
     ws_sources_p.append(s)
+    # Track source counts
+    src_key = s.split("(")[0].strip() if s else "NaN"
+    _src_counts[src_key] = _src_counts.get(src_key, 0) + 1
+
+# Print source breakdown
+print("  Wholesale source breakdown (pairs):")
+for src, cnt in sorted(_src_counts.items(), key=lambda x: -x[1]):
+    print(f"    {src:25s}  {cnt:4d} pairs")
 
 pairs_df["wholesale_MWh"]    = ws_prices_p
 pairs_df["wholesale_source"] = ws_sources_p
@@ -885,7 +1208,8 @@ for _, pair in pairs_df.iterrows():
 
     is_us = "United States" in str(pair["country_name"])
     demand_mw = get_grid_demand_mw(
-        pair["ba_code"], pair["country_name"], is_us, ba_demand_map)
+        pair["ba_code"], pair["country_name"], is_us,
+        ba_demand_map, pair.get("zone_code"))
     size_label = select_plant_size(demand_mw)
 
     lcoe, loss_pct, net_mw, gross_mw = compute_lcoe_and_cable_loss(dkm, size_label)
@@ -944,6 +1268,8 @@ gdf_vents["gross_power_mw"]     = gdf_vents.index.map(best_map["gross_power_mw"]
 gdf_vents["plant_size"]         = gdf_vents.index.map(best_map["plant_size"])
 gdf_vents["grid_demand_avg_mw"] = gdf_vents.index.map(best_map["grid_demand_avg_mw"])
 gdf_vents["cost_advantage"]     = gdf_vents.index.map(best_map["cost_advantage"])
+gdf_vents["zone_code"]          = gdf_vents.index.map(best_map["zone_code"])
+gdf_vents["zone_name"]          = gdf_vents.index.map(best_map["zone_name"])
 
 # Diagnostic: which vents got reassigned to a different country than nearest?
 print(f"\n  Vents where best market ≠ nearest country:")
@@ -1572,6 +1898,10 @@ print("\n" + "=" * 80)
 print("SECTION 12: GENERATING WORLD MAP WITH TAM ANALYSIS")
 print("=" * 80)
 
+# ── Display toggles (set to True to enable) ───────────────────────────────
+SHOW_COUNTRY_TAM_LABELS  = False   # top-10 country revenue/capacity labels
+SHOW_US_SATURATION_BOX   = False   # orange US grid saturation callout
+
 # ── 12a. Compute TAM columns ────────────────────────────────────────────────
 gdf_vents["annual_gen_mwh"] = gdf_vents["net_power_mw"] * 8760 * _CF
 gdf_vents["annual_gen_twh"] = gdf_vents["annual_gen_mwh"] / 1e6
@@ -1604,6 +1934,51 @@ print(f"  Profitable vents: {len(prof)}/{len(gdf_vents)}")
 print(f"  Total capacity: {total_cap_gw:.1f} GW")
 print(f"  Annual revenue: ${total_rev_b:.1f}B | Margin: ${total_margin_b:.1f}B")
 
+# Zone-level TAM summary
+_zoned = gdf_vents[gdf_vents["zone_code"].notna() & (gdf_vents["lcoe_MWh"].notna())]
+if len(_zoned):
+    print(f"\n  Regional zone TAM ({len(_zoned)} vents with zone assignments):")
+    _zt = _zoned.groupby("zone_code").agg(
+        n=("name_id", "count"),
+        cap_mw=("net_power_mw", "sum"),
+        rev_m=("annual_revenue", lambda x: x.sum() / 1e6),
+        avg_ws=("wholesale_MWh", "mean"),
+        avg_lcoe=("lcoe_MWh", "mean"),
+    ).sort_values("rev_m", ascending=False)
+    for zc, r in _zt.iterrows():
+        print(f"    {zc:10s}  {int(r.n):2d} vents  "
+              f"{r.cap_mw:7.0f} MW  ${r.rev_m:8.1f}M/yr  "
+              f"WS ${r.avg_ws:.0f}  LCOE ${r.avg_lcoe:.0f}")
+
+# ── Country-level TAM (for map labels) ──
+country_tam = prof.groupby("nearest_country").agg(
+    n_vents=("name_id", "count"),
+    cap_gw=("net_power_mw", lambda x: x.sum() / 1000),
+    rev_b=("annual_revenue", lambda x: x.sum() / 1e9),
+    margin_b=("annual_margin", lambda x: x.sum() / 1e9),
+).sort_values("rev_b", ascending=False)
+
+print(f"\n  Country TAM (top 10 by revenue):")
+for cn, r in country_tam.head(10).iterrows():
+    print(f"    {cn:30s}  {int(r.n_vents):2d} vents  "
+          f"{r.cap_gw:5.1f} GW  ${r.rev_b:5.1f}B rev  ${r.margin_b:5.1f}B margin")
+
+# ── US BA saturation stats (for map annotation) ──
+us_prof = gdf_vents[gdf_vents["nearest_country"].str.contains("United States", na=False)
+                    & gdf_vents["lcoe_MWh"].notna()].copy()
+if len(us_prof):
+    _ba_supply = us_prof.groupby("ba_code")["net_power_mw"].sum() / 1000  # GW
+    _ba_demand = us_prof.groupby("ba_code")["grid_demand_avg_mw"].first() / 1000  # GW
+    _ba_sat = {}
+    for ba in _ba_supply.index:
+        sup = _ba_supply.get(ba, 0)
+        dem = _ba_demand.get(ba, 0)
+        sat = (sup / dem * 100) if dem > 0 else 0
+        _ba_sat[ba] = (sup, dem, sat)
+    print(f"\n  US BA saturation:")
+    for ba, (s, d, pct) in sorted(_ba_sat.items(), key=lambda x: -x[1][0]):
+        print(f"    {ba:6s}  {s:5.1f} GW supply / {d:5.1f} GW demand = {pct:.0f}%")
+
 # ── 12b. Equirectangular projection (simple lat/lon) ────────────────────────
 # Use raw lat/lon for the map — simpler, matches reference style
 
@@ -1625,6 +2000,46 @@ print(f"  Countries with reachable vents: {len(country_best_lcoe)} "
 # LCOE color mapping for countries
 lcoe_cmap_c = LinearSegmentedColormap.from_list(
     "lcoe_country", ["#22C55E", "#86EFAC", "#FCD34D", "#F97316", "#EF4444"], N=256)
+
+# ── 12c2. Build coverage gradient grid (distance from landing points) ──────
+print("  Building coverage gradient grid...")
+_FADE_KM = 1500.0  # distance at which intensity fades to zero
+
+# Extract all landing points from valid pairs
+_lp = _valid_pairs[_valid_pairs["landing_lat"].notna()].copy()
+_landing_lons = _lp["landing_lon"].values
+_landing_lats = _lp["landing_lat"].values
+
+# Also add actual vent locations as additional "source" points (they radiate outward)
+_vent_lons = valid_w["longitude"].values
+_vent_lats = valid_w["latitude"].values
+_all_src_lons = np.concatenate([_landing_lons, _vent_lons])
+_all_src_lats = np.concatenate([_landing_lats, _vent_lats])
+
+# 1° resolution grid
+_glon = np.arange(-180, 180, 1.0)
+_glat = np.arange(-70, 76, 1.0)
+_grid_lon, _grid_lat = np.meshgrid(_glon, _glat)
+_flat_lon = _grid_lon.ravel().astype(np.float64)
+_flat_lat = _grid_lat.ravel().astype(np.float64)
+
+# Min distance from each grid cell to nearest landing/vent point
+_dist_mat = haversine_matrix(_flat_lon, _flat_lat,
+                             _all_src_lons.astype(np.float64),
+                             _all_src_lats.astype(np.float64))
+_min_dist = _dist_mat.min(axis=1)
+_intensity = np.clip(1.0 - _min_dist / _FADE_KM, 0, 1)
+
+# Spatial join: keep only grid points inside reachable country polygons
+world_with_pre = world[world["best_lcoe"].notna()].copy()
+_grid_gdf = gpd.GeoDataFrame(
+    {"intensity": _intensity, "idx": np.arange(len(_flat_lon))},
+    geometry=gpd.points_from_xy(_flat_lon, _flat_lat),
+    crs="EPSG:4326"
+)
+_inside = gpd.sjoin(_grid_gdf, world_with_pre[["geometry", "best_lcoe", "NAME"]],
+                    predicate="within", how="inner")
+print(f"  Coverage grid: {len(_flat_lon)} cells → {len(_inside)} inside reachable countries")
 
 # ── 12d. Select top-30 sites, cluster nearby vents into single labels ──────
 _TOP_N = 30
@@ -1668,14 +2083,25 @@ ax_map.set_facecolor("#0A0E27")
 world_no_vents = world[world["best_lcoe"].isna()]
 world_no_vents.plot(ax=ax_map, color="#141B2D", edgecolor="#1E293B", linewidth=0.3)
 
-# Countries with vents: colored by best LCOE
+# Countries with vents: dim base fill (keeps country borders visible)
 world_with = world[world["best_lcoe"].notna()].copy()
+vmin_lcoe = 35
+vmax_lcoe = 200
 if len(world_with):
-    vmin_lcoe = 35
-    vmax_lcoe = 200
     world_with.plot(ax=ax_map, column="best_lcoe", cmap=lcoe_cmap_c,
                     vmin=vmin_lcoe, vmax=vmax_lcoe,
-                    edgecolor="#334155", linewidth=0.5)
+                    edgecolor="#334155", linewidth=0.5, alpha=0.15)
+
+# Coverage gradient overlay: scatter colored by LCOE, alpha by distance intensity
+if len(_inside):
+    _norm = plt.Normalize(vmin=vmin_lcoe, vmax=vmax_lcoe)
+    _colors = lcoe_cmap_c(_norm(_inside["best_lcoe"].values))
+    # Modulate alpha by distance intensity (min 0.05 to keep faint trace)
+    _alphas = np.clip(_inside["intensity"].values * 0.85 + 0.05, 0.05, 0.90)
+    _colors[:, 3] = _alphas
+    ax_map.scatter(
+        _inside.geometry.x, _inside.geometry.y,
+        c=_colors, s=7, edgecolor="none", zorder=2, marker="s")
 
 # Vent markers (all vents as small dots for context)
 ax_map.scatter(valid_w["longitude"], valid_w["latitude"],
@@ -1685,6 +2111,54 @@ ax_map.scatter(valid_w["longitude"], valid_w["latitude"],
 ax_map.scatter(label_sites["longitude"], label_sites["latitude"],
                s=50, c="#00F5FF", edgecolor="white", linewidth=0.8,
                zorder=6, alpha=0.9)
+
+# ── Country TAM labels (top markets by revenue) ──────────────────────────────
+if SHOW_COUNTRY_TAM_LABELS:
+    _TAM_LABEL_OFFSETS = {
+        # Manual offsets for countries where centroid clashes with vent callouts
+        "Taiwan":                       (6, -8),
+        "United States of America":     (-15, -12),
+        "Japan":                        (12, 5),
+        "France":                       (0, -5),
+        "New Zealand":                  (5, -5),
+        "United Kingdom":               (-3, 5),
+        "Guatemala":                    (-8, -5),
+    }
+    for _cn, _tr in country_tam.head(10).iterrows():
+        _match = world[world["NAME"] == _cn]
+        if len(_match) == 0:
+            continue
+        _pt = _match.geometry.representative_point().iloc[0]
+        _dx, _dy = _TAM_LABEL_OFFSETS.get(_cn, (0, 0))
+        _lbl = f"{_cn[:16]}\n${_tr.rev_b:.1f}B | {_tr.cap_gw:.0f} GW"
+        ax_map.text(
+            _pt.x + _dx, _pt.y + _dy, _lbl,
+            fontsize=5.5, color="#FFFFFF", family="monospace",
+            fontweight="bold", ha="center", va="center",
+            bbox=dict(facecolor="#0A0E27", alpha=0.85,
+                      edgecolor="#64748B", linewidth=0.5,
+                      boxstyle="round,pad=0.2"),
+            zorder=8)
+
+# ── US Grid Saturation annotation ─────────────────────────────────────────
+if SHOW_US_SATURATION_BOX and len(us_prof) and _ba_sat:
+    _sat_lines = ["US GRID ACCESS"]
+    for _ba in sorted(_ba_sat, key=lambda b: -_ba_sat[b][0]):
+        _s, _d, _p = _ba_sat[_ba]
+        _ba_short = {"BPAT": "PNW", "CISO": "CA", "HEC": "HI"}.get(_ba, _ba)
+        _sat_lines.append(f"  {_ba_short}: {_s:.1f} GW / {_d:.1f} GW demand ({_p:.0f}%)")
+    _sat_lines.append("  East Coast: 0 GW — no vent access")
+    _us_sat_text = "\n".join(_sat_lines)
+    ax_map.annotate(
+        _us_sat_text,
+        xy=(-124, 46),
+        xytext=(-55, 58),
+        fontsize=5.5, color="#FF9F43", family="monospace", fontweight="bold",
+        bbox=dict(facecolor="#0A0E27", alpha=0.95,
+                  edgecolor="#FF9F43", linewidth=1.2,
+                  boxstyle="round,pad=0.4"),
+        arrowprops=dict(arrowstyle="->", color="#FF9F43", lw=1.0),
+        zorder=11)
 
 # Map bounds and styling
 ax_map.set_xlim(-185, 185)
@@ -1720,6 +2194,7 @@ _OFFSETS = {
     "SuSu Knolls":                      ( 14,  -6),
     "Brothers volcano":                 ( 20,   8),
     "Loihi Seamount":                   (-22,  -6),
+    "Loki's Castle":                    ( 15, -12),
 }
 
 for _, r in label_sites.iterrows():
@@ -1749,11 +2224,14 @@ for _, r in label_sites.iterrows():
 
     # Build label text — show cluster count if > 1 vent merged
     cluster_note = f"  (+{n_cluster - 1} nearby)" if n_cluster > 1 else ""
+    ws_val = r.get("wholesale_MWh", 0)
+    zone = str(r.get("zone_code", "")) if pd.notna(r.get("zone_code")) else ""
+    market_str = zone if zone else cn[:18]
     label_lines = (
         f"{site}{cluster_note}\n"
-        f"LCOE: ${lcoe_val:.1f}/MWh  |  {psize}\n"
-        f"Dist: {dist_km:.0f} km  |  {temp_c:.0f}°C\n"
-        f"Cable Loss: {loss_pct:.1f}%"
+        f"LCOE: ${lcoe_val:.1f}  |  WS: ${ws_val:.0f}/MWh\n"
+        f"Market: {market_str}  |  {psize}\n"
+        f"Dist: {dist_km:.0f} km  |  {loss_pct:.1f}% loss"
     )
 
     # Get offset — try vent name first, then country, then default
@@ -1782,16 +2260,20 @@ sm_c = plt.cm.ScalarMappable(cmap=lcoe_cmap_c,
 sm_c.set_array([])
 cb_c = fig3.colorbar(sm_c, cax=ax_cbar, orientation="horizontal")
 cb_c.ax.tick_params(colors="#E2E8F0", labelsize=9)
-cb_c.set_label("Best LCOE by Country ($/MWh)", color="#E2E8F0",
-               fontsize=11, fontweight="600", family="monospace")
+cb_c.set_label("Best LCOE by Country ($/MWh)  —  brightness = proximity to cable landing",
+               color="#E2E8F0", fontsize=10, fontweight="600", family="monospace")
 
-# ── 12i. Summary text (top-right corner) ────────────────────────────────────
-summary = (f"{len(valid_w)} vents analysed  |  "
-           f"{len(prof)} profitable  |  "
-           f"{total_cap_gw:.0f} GW capacity  |  "
-           f"${total_rev_b:.0f}B/yr revenue")
+# ── 12i. Summary text (bottom-right corner) ─────────────────────────────────
+_n_regional = len(pairs_df[pairs_df["zone_code"].notna()]["country_name"].str.upper().unique())
+_n_zoned_pairs = len(pairs_df[pairs_df["zone_code"].notna()])
+summary = (f"{len(valid_w)} vents  |  {len(prof)} profitable  |  "
+           f"{total_cap_gw:.0f} GW  |  "
+           f"${total_rev_b:.0f}B/yr rev  |  ${total_margin_b:.0f}B/yr margin\n"
+           f"{len(country_best_lcoe)} countries reachable  |  "
+           f"{_n_regional} with regional pricing ({_n_zoned_pairs} zone-pairs)  |  "
+           f"Avg LCOE ${avg_lcoe_prof:.0f}  |  Avg WS ${avg_ws_prof:.0f}/MWh")
 ax_map.text(0.99, 0.01, summary, transform=ax_map.transAxes,
-            fontsize=8, color="#94A3B8", family="monospace",
+            fontsize=7.5, color="#94A3B8", family="monospace",
             ha="right", va="bottom",
             bbox=dict(facecolor="#0A0E27", alpha=0.8,
                       edgecolor="#334155", linewidth=0.5,
