@@ -1,0 +1,113 @@
+Name,RetailPrice,GridClass,AssignedRatio,WholesalePrice
+Somalia,$0.61 ,Oil/Diesel Dependent,0.75,$0.46 
+Solomon Islands,$0.69 ,Oil/Diesel Dependent,0.75,$0.52 
+Vanuatu,$0.60 ,Oil/Diesel Dependent,0.75,$0.45 
+Ireland,$0.54 ,Deregulated/Green,0.3,$0.16 
+Bermuda,$0.46 ,Oil/Diesel Dependent,0.7,$0.32 
+Italy,$0.46 ,Industrial/Fossil Heavy,0.5,$0.23 
+United Kingdom,$0.45 ,Deregulated/Green,0.3,$0.13 
+Cayman Islands,$0.43 ,Oil/Diesel Dependent,0.7,$0.30 
+Belgium,$0.43 ,Deregulated/Green,0.3,$0.13 
+Germany,$0.40 ,Deregulated/Green,0.25,$0.10 
+Liechtenstein,$0.45 ,Deregulated/Green,0.3,$0.14 
+Denmark,$0.38 ,Deregulated/Green,0.25,$0.10 
+Switzerland,$0.38 ,Deregulated/Green,0.25,$0.10 
+Greenland,$0.38 ,Deregulated/Green (Hydro),0.3,$0.11 
+Falkland Islands,$0.37 ,Oil/Diesel Dependent,0.7,$0.26 
+Barbados,$0.37 ,Oil/Diesel Dependent,0.75,$0.28 
+Czech Republic,$0.35 ,Industrial/Fossil Heavy,0.5,$0.17 
+Netherlands,$0.35 ,Industrial/Fossil Heavy,0.5,$0.17 
+Austria,$0.34 ,Deregulated/Green,0.25,$0.08 
+Cyprus,$0.33 ,Oil/Diesel Dependent,0.65,$0.22 
+Bahamas,$0.35 ,Oil/Diesel Dependent,0.75,$0.26 
+Haiti,$0.35 ,Oil/Diesel Dependent,0.75,$0.26 
+Chad,$0.33 ,Oil/Diesel Dependent,0.75,$0.25 
+Cape Verde,$0.31 ,Oil/Diesel Dependent,0.7,$0.22 
+Jamaica,$0.30 ,Oil/Diesel Dependent,0.7,$0.21 
+Guatemala,$0.30 ,Industrial/Fossil Heavy,0.5,$0.15 
+France,$0.29 ,Deregulated/Green,0.3,$0.09 
+Chile,$0.30 ,Deregulated/Green,0.25,$0.08 
+Australia,$0.28 ,Industrial/Fossil Heavy,0.45,$0.13 
+Estonia,$0.28 ,Industrial/Fossil Heavy,0.5,$0.14 
+Greece,$0.27 ,Industrial/Fossil Heavy,0.5,$0.13 
+Lithuania,$0.26 ,Industrial/Fossil Heavy,0.5,$0.13 
+Uruguay,$0.25 ,Deregulated/Green,0.25,$0.06 
+Poland,$0.24 ,Industrial/Fossil Heavy,0.45,$0.11 
+Spain,$0.24 ,Deregulated/Green,0.3,$0.07 
+Luxembourg,$0.24 ,Deregulated/Green,0.3,$0.07 
+East Timor,$0.23 ,Oil/Diesel Dependent,0.7,$0.16 
+El Salvador,$0.23 ,Deregulated/Green,0.3,$0.07 
+Kenya,$0.22 ,Deregulated/Green,0.3,$0.07 
+Singapore,$0.22 ,Industrial/Fossil Heavy,0.55,$0.12 
+Japan,$0.22 ,Industrial/Fossil Heavy,0.55,$0.12 
+Belize,$0.22 ,Deregulated/Green,0.3,$0.07 
+Portugal,$0.22 ,Deregulated/Green,0.25,$0.05 
+Aruba,$0.21 ,Oil/Diesel Dependent,0.75,$0.16 
+Colombia,$0.21 ,Deregulated/Green,0.25,$0.05 
+Slovakia,$0.21 ,Industrial/Fossil Heavy,0.5,$0.11 
+Slovenia,$0.21 ,Industrial/Fossil Heavy,0.5,$0.11 
+Sweden,$0.21 ,Deregulated/Green,0.25,$0.05 
+Philippines,$0.20 ,Industrial/Fossil Heavy,0.55,$0.11 
+Rwanda,$0.20 ,Deregulated/Green,0.3,$0.06 
+New Zealand,$0.20 ,Deregulated/Green,0.25,$0.05 
+Hong Kong,$0.20 ,Industrial/Fossil Heavy,0.5,$0.10 
+Togo,$0.19 ,Oil/Diesel Dependent,0.75,$0.14 
+Peru,$0.19 ,Industrial/Fossil Heavy,0.5,$0.09 
+Finland,$0.19 ,Deregulated/Green,0.25,$0.05 
+USA,$0.18 ,Industrial/Fossil Heavy,0.45,$0.08 
+Senegal,$0.18 ,Oil/Diesel Dependent,0.7,$0.13 
+Costa Rica,$0.18 ,Deregulated/Green,0.25,$0.05 
+South Africa,$0.18 ,Industrial/Fossil Heavy,0.45,$0.08 
+Dominican Rep.,$0.18 ,Industrial/Fossil Heavy,0.5,$0.09 
+Nicaragua,$0.18 ,Industrial/Fossil Heavy,0.5,$0.09 
+Romania,$0.18 ,Industrial/Fossil Heavy,0.5,$0.09 
+Israel,$0.17 ,Industrial/Fossil Heavy,0.55,$0.09 
+Brazil,$0.16 ,Deregulated/Green,0.25,$0.04 
+Croatia,$0.16 ,Deregulated/Green,0.3,$0.05 
+Norway,$0.16 ,Deregulated/Green,0.2,$0.03 
+Macao,$0.16 ,Industrial/Fossil Heavy,0.5,$0.08 
+Iceland,$0.16 ,Deregulated/Green,0.2,$0.03 
+Sierra Leone,$0.16 ,Oil/Diesel Dependent,0.75,$0.12 
+Fiji,$0.15 ,Oil/Diesel Dependent,0.65,$0.10 
+Cambodia,$0.15 ,Industrial/Fossil Heavy,0.5,$0.08 
+Sri Lanka,$0.15 ,Industrial/Fossil Heavy,0.5,$0.08 
+Moldova,$0.15 ,Industrial/Fossil Heavy,0.55,$0.08 
+Malta,$0.15 ,Industrial/Fossil Heavy,0.55,$0.08 
+Bulgaria,$0.14 ,Industrial/Fossil Heavy,0.45,$0.06 
+Namibia,$0.14 ,Industrial/Fossil (Import),0.5,$0.07 
+Lebanon,$0.14 ,Oil/Diesel Dependent,0.75,$0.10 
+Madagascar,$0.13 ,Oil/Diesel Dependent,0.75,$0.10 
+Mauritius,$0.13 ,Oil/Diesel Dependent,0.7,$0.09 
+Lesotho,$0.13 ,Industrial/Fossil (Import),0.5,$0.07 
+Canada,$0.13 ,Deregulated/Green,0.25,$0.03 
+Mozambique,$0.13 ,Deregulated/Green,0.3,$0.04 
+Thailand,$0.13 ,Industrial/Fossil Heavy,0.5,$0.06 
+Indonesia,$0.11 ,Industrial/Fossil Heavy,0.5,$0.06 
+Western Sahara,$0.11 ,Industrial/Fossil Heavy,0.5,$0.06 
+Mexico,$0.11 ,Industrial/Fossil Heavy,0.5,$0.05 
+Tanzania,$0.09 ,Industrial/Fossil Heavy,0.5,$0.04 
+China,$0.08 ,Industrial/Fossil Heavy,0.45,$0.04 
+India,$0.08 ,Industrial/Fossil Heavy,0.45,$0.04 
+Pakistan,$0.07 ,Industrial/Fossil Heavy,0.5,$0.04 
+Vietnam,$0.08 ,Industrial/Fossil Heavy,0.5,$0.04 
+Saudi Arabia,$0.05 ,Industrial/Fossil Heavy,0.4,$0.02 
+Qatar,$0.03 ,Industrial/Fossil Heavy,0.4,$0.01 
+Oman,$0.03 ,Industrial/Fossil Heavy,0.4,$0.01 
+Kuwait,$0.04 ,Industrial/Fossil Heavy,0.4,$0.02 
+Algeria,$0.04 ,Industrial/Fossil Heavy,0.4,$0.02 
+Nigeria,$0.04 ,Industrial/Fossil Heavy,0.5,$0.02 
+Malaysia,$0.05 ,Industrial/Fossil Heavy,0.5,$0.03 
+Bangladesh,$0.05 ,Industrial/Fossil Heavy,0.5,$0.03 
+Russia,$0.07 ,Industrial/Fossil Heavy,0.55,$0.04 
+Kazakhstan,$0.06 ,Industrial/Fossil Heavy,0.45,$0.03 
+Uzbekistan,$0.05 ,Industrial/Fossil Heavy,0.45,$0.02 
+DR Congo,$0.07 ,Deregulated/Green (Hydro),0.3,$0.02 
+Ethiopia,$0.01 ,Deregulated/Green (Hydro),0.3,$0.00 
+Sudan,$0.01 ,Deregulated/Green (Hydro),0.3,$0.00 
+Angola,$0.01 ,Deregulated/Green (Hydro),0.3,$0.00 
+Zimbabwe,$0.07 ,Industrial/Fossil Heavy,0.5,$0.04 
+Libya,$0.01 ,Industrial/Fossil Heavy,0.4,$0.00 
+Venezuela,$0.07 ,Deregulated/Green (Hydro),0.3,$0.02 
+Paraguay,$0.05 ,Deregulated/Green (Hydro),0.2,$0.01 
+Argentina,$0.08 ,Industrial/Fossil Heavy,0.55,$0.04 
+Papua New Guinea,$0.50 ,Oil/Diesel Dependent,0.7,$0.35 

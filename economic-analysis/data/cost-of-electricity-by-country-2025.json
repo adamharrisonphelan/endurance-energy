@@ -1,0 +1,722 @@
+[
+  {
+    "flagCode": "BM",
+    "country": "Bermuda",
+    "ElectricityCostUSDPerkWh_2025": 0.465
+  },
+  {
+    "flagCode": "IE",
+    "country": "Ireland",
+    "ElectricityCostUSDPerkWh_2025": 0.444
+  },
+  {
+    "flagCode": "IT",
+    "country": "Italy",
+    "ElectricityCostUSDPerkWh_2025": 0.419
+  },
+  {
+    "flagCode": "KY",
+    "country": "Cayman Islands",
+    "ElectricityCostUSDPerkWh_2025": 0.411
+  },
+  {
+    "flagCode": "LI",
+    "country": "Liechtenstein",
+    "ElectricityCostUSDPerkWh_2025": 0.407
+  },
+  {
+    "flagCode": "DE",
+    "country": "Germany",
+    "ElectricityCostUSDPerkWh_2025": 0.404
+  },
+  {
+    "flagCode": "BE",
+    "country": "Belgium",
+    "ElectricityCostUSDPerkWh_2025": 0.402
+  },
+  {
+    "flagCode": "GB",
+    "country": "United Kingdom",
+    "ElectricityCostUSDPerkWh_2025": 0.399
+  },
+  {
+    "flagCode": "CH",
+    "country": "Switzerland",
+    "ElectricityCostUSDPerkWh_2025": 0.364
+  },
+  {
+    "flagCode": "DK",
+    "country": "Denmark",
+    "ElectricityCostUSDPerkWh_2025": 0.358
+  },
+  {
+    "flagCode": "CZ",
+    "country": "Czechia",
+    "ElectricityCostUSDPerkWh_2025": 0.353
+  },
+  {
+    "flagCode": "BS",
+    "country": "Bahamas",
+    "ElectricityCostUSDPerkWh_2025": 0.353
+  },
+  {
+    "flagCode": "AT",
+    "country": "Austria",
+    "ElectricityCostUSDPerkWh_2025": 0.342
+  },
+  {
+    "flagCode": "CY",
+    "country": "Cyprus",
+    "ElectricityCostUSDPerkWh_2025": 0.338
+  },
+  {
+    "flagCode": "CV",
+    "country": "Cape Verde",
+    "ElectricityCostUSDPerkWh_2025": 0.328
+  },
+  {
+    "flagCode": "BB",
+    "country": "Barbados",
+    "ElectricityCostUSDPerkWh_2025": 0.312
+  },
+  {
+    "flagCode": "GT",
+    "country": "Guatemala",
+    "ElectricityCostUSDPerkWh_2025": 0.294
+  },
+  {
+    "flagCode": "NL",
+    "country": "Netherlands",
+    "ElectricityCostUSDPerkWh_2025": 0.286
+  },
+  {
+    "flagCode": "EE",
+    "country": "Estonia",
+    "ElectricityCostUSDPerkWh_2025": 0.286
+  },
+  {
+    "flagCode": "JM",
+    "country": "Jamaica",
+    "ElectricityCostUSDPerkWh_2025": 0.285
+  },
+  {
+    "flagCode": "LV",
+    "country": "Latvia",
+    "ElectricityCostUSDPerkWh_2025": 0.28
+  },
+  {
+    "flagCode": "FR",
+    "country": "France",
+    "ElectricityCostUSDPerkWh_2025": 0.277
+  },
+  {
+    "flagCode": "LT",
+    "country": "Lithuania",
+    "ElectricityCostUSDPerkWh_2025": 0.271
+  },
+  {
+    "flagCode": "AU",
+    "country": "Australia",
+    "ElectricityCostUSDPerkWh_2025": 0.255
+  },
+  {
+    "flagCode": "LU",
+    "country": "Luxembourg",
+    "ElectricityCostUSDPerkWh_2025": 0.252
+  },
+  {
+    "flagCode": "UY",
+    "country": "Uruguay",
+    "ElectricityCostUSDPerkWh_2025": 0.251
+  },
+  {
+    "flagCode": "SV",
+    "country": "El Salvador",
+    "ElectricityCostUSDPerkWh_2025": 0.249
+  },
+  {
+    "flagCode": "GR",
+    "country": "Greece",
+    "ElectricityCostUSDPerkWh_2025": 0.247
+  },
+  {
+    "flagCode": "ES",
+    "country": "Spain",
+    "ElectricityCostUSDPerkWh_2025": 0.246
+  },
+  {
+    "flagCode": "HN",
+    "country": "Honduras",
+    "ElectricityCostUSDPerkWh_2025": 0.24
+  },
+  {
+    "flagCode": "PT",
+    "country": "Portugal",
+    "ElectricityCostUSDPerkWh_2025": 0.234
+  },
+  {
+    "flagCode": "SG",
+    "country": "Singapore",
+    "ElectricityCostUSDPerkWh_2025": 0.234
+  },
+  {
+    "flagCode": "SE",
+    "country": "Sweden",
+    "ElectricityCostUSDPerkWh_2025": 0.233
+  },
+  {
+    "flagCode": "PL",
+    "country": "Poland",
+    "ElectricityCostUSDPerkWh_2025": 0.231
+  },
+  {
+    "flagCode": "JP",
+    "country": "Japan",
+    "ElectricityCostUSDPerkWh_2025": 0.23
+  },
+  {
+    "flagCode": "SL",
+    "country": "Sierra Leone",
+    "ElectricityCostUSDPerkWh_2025": 0.227
+  },
+  {
+    "flagCode": "SI",
+    "country": "Slovenia",
+    "ElectricityCostUSDPerkWh_2025": 0.226
+  },
+  {
+    "flagCode": "KE",
+    "country": "Kenya",
+    "ElectricityCostUSDPerkWh_2025": 0.22
+  },
+  {
+    "flagCode": "ML",
+    "country": "Mali",
+    "ElectricityCostUSDPerkWh_2025": 0.218
+  },
+  {
+    "flagCode": "BZ",
+    "country": "Belize",
+    "ElectricityCostUSDPerkWh_2025": 0.217
+  },
+  {
+    "flagCode": "CL",
+    "country": "Chile",
+    "ElectricityCostUSDPerkWh_2025": 0.212
+  },
+  {
+    "flagCode": "AW",
+    "country": "Aruba",
+    "ElectricityCostUSDPerkWh_2025": 0.212
+  },
+  {
+    "flagCode": "SK",
+    "country": "Slovakia",
+    "ElectricityCostUSDPerkWh_2025": 0.21
+  },
+  {
+    "flagCode": "BF",
+    "country": "Burkina Faso",
+    "ElectricityCostUSDPerkWh_2025": 0.206
+  },
+  {
+    "flagCode": "NZ",
+    "country": "New Zealand",
+    "ElectricityCostUSDPerkWh_2025": 0.206
+  },
+  {
+    "flagCode": "GA",
+    "country": "Gabon",
+    "ElectricityCostUSDPerkWh_2025": 0.205
+  },
+  {
+    "flagCode": "PH",
+    "country": "Philippines",
+    "ElectricityCostUSDPerkWh_2025": 0.204
+  },
+  {
+    "flagCode": "CO",
+    "country": "Colombia",
+    "ElectricityCostUSDPerkWh_2025": 0.202
+  },
+  {
+    "flagCode": "RW",
+    "country": "Rwanda",
+    "ElectricityCostUSDPerkWh_2025": 0.201
+  },
+  {
+    "flagCode": "TG",
+    "country": "Togo",
+    "ElectricityCostUSDPerkWh_2025": 0.194
+  },
+  {
+    "flagCode": "ZA",
+    "country": "South Africa",
+    "ElectricityCostUSDPerkWh_2025": 0.192
+  },
+  {
+    "flagCode": "PE",
+    "country": "Peru",
+    "ElectricityCostUSDPerkWh_2025": 0.187
+  },
+  {
+    "flagCode": "RO",
+    "country": "Romania",
+    "ElectricityCostUSDPerkWh_2025": 0.186
+  },
+  {
+    "flagCode": "HK",
+    "country": "Hong Kong",
+    "ElectricityCostUSDPerkWh_2025": 0.186
+  },
+  {
+    "flagCode": "US",
+    "country": "United States",
+    "ElectricityCostUSDPerkWh_2025": 0.182
+  },
+  {
+    "flagCode": "SN",
+    "country": "Senegal",
+    "ElectricityCostUSDPerkWh_2025": 0.182
+  },
+  {
+    "flagCode": "FI",
+    "country": "Finland",
+    "ElectricityCostUSDPerkWh_2025": 0.182
+  },
+  {
+    "flagCode": "IL",
+    "country": "Israel",
+    "ElectricityCostUSDPerkWh_2025": 0.177
+  },
+  {
+    "flagCode": "NI",
+    "country": "Nicaragua",
+    "ElectricityCostUSDPerkWh_2025": 0.176
+  },
+  {
+    "flagCode": "PA",
+    "country": "Panama",
+    "ElectricityCostUSDPerkWh_2025": 0.173
+  },
+  {
+    "flagCode": "IS",
+    "country": "Iceland",
+    "ElectricityCostUSDPerkWh_2025": 0.172
+  },
+  {
+    "flagCode": "UG",
+    "country": "Uganda",
+    "ElectricityCostUSDPerkWh_2025": 0.171
+  },
+  {
+    "flagCode": "HR",
+    "country": "Croatia",
+    "ElectricityCostUSDPerkWh_2025": 0.171
+  },
+  {
+    "flagCode": "MD",
+    "country": "Moldova",
+    "ElectricityCostUSDPerkWh_2025": 0.17
+  },
+  {
+    "flagCode": "CR",
+    "country": "Costa Rica",
+    "ElectricityCostUSDPerkWh_2025": 0.169
+  },
+  {
+    "flagCode": "BR",
+    "country": "Brazil",
+    "ElectricityCostUSDPerkWh_2025": 0.16
+  },
+  {
+    "flagCode": "NO",
+    "country": "Norway",
+    "ElectricityCostUSDPerkWh_2025": 0.155
+  },
+  {
+    "flagCode": "KH",
+    "country": "Cambodia",
+    "ElectricityCostUSDPerkWh_2025": 0.15
+  },
+  {
+    "flagCode": "BG",
+    "country": "Bulgaria",
+    "ElectricityCostUSDPerkWh_2025": 0.149
+  },
+  {
+    "flagCode": "MT",
+    "country": "Malta",
+    "ElectricityCostUSDPerkWh_2025": 0.146
+  },
+  {
+    "flagCode": "NA",
+    "country": "Namibia",
+    "ElectricityCostUSDPerkWh_2025": 0.137
+  },
+  {
+    "flagCode": "MU",
+    "country": "Mauritius",
+    "ElectricityCostUSDPerkWh_2025": 0.134
+  },
+  {
+    "flagCode": "GH",
+    "country": "Ghana",
+    "ElectricityCostUSDPerkWh_2025": 0.132
+  },
+  {
+    "flagCode": "MG",
+    "country": "Madagascar",
+    "ElectricityCostUSDPerkWh_2025": 0.129
+  },
+  {
+    "flagCode": "CI",
+    "country": "Ivory Coast",
+    "ElectricityCostUSDPerkWh_2025": 0.129
+  },
+  {
+    "flagCode": "TH",
+    "country": "Thailand",
+    "ElectricityCostUSDPerkWh_2025": 0.127
+  },
+  {
+    "flagCode": "MZ",
+    "country": "Mozambique",
+    "ElectricityCostUSDPerkWh_2025": 0.127
+  },
+  {
+    "flagCode": "RS",
+    "country": "Serbia",
+    "ElectricityCostUSDPerkWh_2025": 0.127
+  },
+  {
+    "flagCode": "KR",
+    "country": "South Korea",
+    "ElectricityCostUSDPerkWh_2025": 0.126
+  },
+  {
+    "flagCode": "MK",
+    "country": "North Macedonia",
+    "ElectricityCostUSDPerkWh_2025": 0.126
+  },
+  {
+    "flagCode": "CA",
+    "country": "Canada",
+    "ElectricityCostUSDPerkWh_2025": 0.123
+  },
+  {
+    "flagCode": "SZ",
+    "country": "Eswatini",
+    "ElectricityCostUSDPerkWh_2025": 0.123
+  },
+  {
+    "flagCode": "LK",
+    "country": "Sri Lanka",
+    "ElectricityCostUSDPerkWh_2025": 0.122
+  },
+  {
+    "flagCode": "MA",
+    "country": "Morocco",
+    "ElectricityCostUSDPerkWh_2025": 0.119
+  },
+  {
+    "flagCode": "AL",
+    "country": "Albania",
+    "ElectricityCostUSDPerkWh_2025": 0.117
+  },
+  {
+    "flagCode": "DO",
+    "country": "Dominican Republic",
+    "ElectricityCostUSDPerkWh_2025": 0.116
+  },
+  {
+    "flagCode": "AM",
+    "country": "Armenia",
+    "ElectricityCostUSDPerkWh_2025": 0.111
+  },
+  {
+    "flagCode": "HU",
+    "country": "Hungary",
+    "ElectricityCostUSDPerkWh_2025": 0.109
+  },
+  {
+    "flagCode": "MX",
+    "country": "Mexico",
+    "ElectricityCostUSDPerkWh_2025": 0.107
+  },
+  {
+    "flagCode": "LS",
+    "country": "Lesotho",
+    "ElectricityCostUSDPerkWh_2025": 0.103
+  },
+  {
+    "flagCode": "MV",
+    "country": "Maldives",
+    "ElectricityCostUSDPerkWh_2025": 0.103
+  },
+  {
+    "flagCode": "BA",
+    "country": "Bosnia and Herzegovina",
+    "ElectricityCostUSDPerkWh_2025": 0.101
+  },
+  {
+    "flagCode": "TW",
+    "country": "Taiwan",
+    "ElectricityCostUSDPerkWh_2025": 0.097
+  },
+  {
+    "flagCode": "EC",
+    "country": "Ecuador",
+    "ElectricityCostUSDPerkWh_2025": 0.097
+  },
+  {
+    "flagCode": "BW",
+    "country": "Botswana",
+    "ElectricityCostUSDPerkWh_2025": 0.094
+  },
+  {
+    "flagCode": "ID",
+    "country": "Indonesia",
+    "ElectricityCostUSDPerkWh_2025": 0.092
+  },
+  {
+    "flagCode": "TZ",
+    "country": "Tanzania",
+    "ElectricityCostUSDPerkWh_2025": 0.091
+  },
+  {
+    "flagCode": "JO",
+    "country": "Jordan",
+    "ElectricityCostUSDPerkWh_2025": 0.09
+  },
+  {
+    "flagCode": "MW",
+    "country": "Malawi",
+    "ElectricityCostUSDPerkWh_2025": 0.087
+  },
+  {
+    "flagCode": "CM",
+    "country": "Cameroon",
+    "ElectricityCostUSDPerkWh_2025": 0.083
+  },
+  {
+    "flagCode": "BY",
+    "country": "Belarus",
+    "ElectricityCostUSDPerkWh_2025": 0.083
+  },
+  {
+    "flagCode": "UA",
+    "country": "Ukraine",
+    "ElectricityCostUSDPerkWh_2025": 0.08
+  },
+  {
+    "flagCode": "AE",
+    "country": "United Arab Emirates",
+    "ElectricityCostUSDPerkWh_2025": 0.08
+  },
+  {
+    "flagCode": "VN",
+    "country": "Vietnam",
+    "ElectricityCostUSDPerkWh_2025": 0.078
+  },
+  {
+    "flagCode": "IN",
+    "country": "India",
+    "ElectricityCostUSDPerkWh_2025": 0.077
+  },
+  {
+    "flagCode": "AR",
+    "country": "Argentina",
+    "ElectricityCostUSDPerkWh_2025": 0.077
+  },
+  {
+    "flagCode": "CN",
+    "country": "China",
+    "ElectricityCostUSDPerkWh_2025": 0.076
+  },
+  {
+    "flagCode": "VE",
+    "country": "Venezuela",
+    "ElectricityCostUSDPerkWh_2025": 0.069
+  },
+  {
+    "flagCode": "TR",
+    "country": "Turkey",
+    "ElectricityCostUSDPerkWh_2025": 0.067
+  },
+  {
+    "flagCode": "TN",
+    "country": "Tunisia",
+    "ElectricityCostUSDPerkWh_2025": 0.067
+  },
+  {
+    "flagCode": "GE",
+    "country": "Georgia",
+    "ElectricityCostUSDPerkWh_2025": 0.067
+  },
+  {
+    "flagCode": "PK",
+    "country": "Pakistan",
+    "ElectricityCostUSDPerkWh_2025": 0.065
+  },
+  {
+    "flagCode": "RU",
+    "country": "Russia",
+    "ElectricityCostUSDPerkWh_2025": 0.065
+  },
+  {
+    "flagCode": "CD",
+    "country": "DR Congo",
+    "ElectricityCostUSDPerkWh_2025": 0.063
+  },
+  {
+    "flagCode": "BD",
+    "country": "Bangladesh",
+    "ElectricityCostUSDPerkWh_2025": 0.062
+  },
+  {
+    "flagCode": "TT",
+    "country": "Trinidad and Tobago",
+    "ElectricityCostUSDPerkWh_2025": 0.056
+  },
+  {
+    "flagCode": "KZ",
+    "country": "Kazakhstan",
+    "ElectricityCostUSDPerkWh_2025": 0.055
+  },
+  {
+    "flagCode": "PY",
+    "country": "Paraguay",
+    "ElectricityCostUSDPerkWh_2025": 0.054
+  },
+  {
+    "flagCode": "SA",
+    "country": "Saudi Arabia",
+    "ElectricityCostUSDPerkWh_2025": 0.051
+  },
+  {
+    "flagCode": "AF",
+    "country": "Afghanistan",
+    "ElectricityCostUSDPerkWh_2025": 0.05
+  },
+  {
+    "flagCode": "MY",
+    "country": "Malaysia",
+    "ElectricityCostUSDPerkWh_2025": 0.049
+  },
+  {
+    "flagCode": "BH",
+    "country": "Bahrain",
+    "ElectricityCostUSDPerkWh_2025": 0.048
+  },
+  {
+    "flagCode": "SR",
+    "country": "Suriname",
+    "ElectricityCostUSDPerkWh_2025": 0.048
+  },
+  {
+    "flagCode": "AZ",
+    "country": "Azerbaijan",
+    "ElectricityCostUSDPerkWh_2025": 0.047
+  },
+  {
+    "flagCode": "NP",
+    "country": "Nepal",
+    "ElectricityCostUSDPerkWh_2025": 0.043
+  },
+  {
+    "flagCode": "DZ",
+    "country": "Algeria",
+    "ElectricityCostUSDPerkWh_2025": 0.04
+  },
+  {
+    "flagCode": "KW",
+    "country": "Kuwait",
+    "ElectricityCostUSDPerkWh_2025": 0.038
+  },
+  {
+    "flagCode": "NG",
+    "country": "Nigeria",
+    "ElectricityCostUSDPerkWh_2025": 0.036
+  },
+  {
+    "flagCode": "UZ",
+    "country": "Uzbekistan",
+    "ElectricityCostUSDPerkWh_2025": 0.035
+  },
+  {
+    "flagCode": "QA",
+    "country": "Qatar",
+    "ElectricityCostUSDPerkWh_2025": 0.032
+  },
+  {
+    "flagCode": "LA",
+    "country": "Laos",
+    "ElectricityCostUSDPerkWh_2025": 0.029
+  },
+  {
+    "flagCode": "OM",
+    "country": "Oman",
+    "ElectricityCostUSDPerkWh_2025": 0.029
+  },
+  {
+    "flagCode": "MM",
+    "country": "Myanmar",
+    "ElectricityCostUSDPerkWh_2025": 0.026
+  },
+  {
+    "flagCode": "EG",
+    "country": "Egypt",
+    "ElectricityCostUSDPerkWh_2025": 0.024
+  },
+  {
+    "flagCode": "ZM",
+    "country": "Zambia",
+    "ElectricityCostUSDPerkWh_2025": 0.023
+  },
+  {
+    "flagCode": "CU",
+    "country": "Cuba",
+    "ElectricityCostUSDPerkWh_2025": 0.016
+  },
+  {
+    "flagCode": "IQ",
+    "country": "Iraq",
+    "ElectricityCostUSDPerkWh_2025": 0.015
+  },
+  {
+    "flagCode": "AO",
+    "country": "Angola",
+    "ElectricityCostUSDPerkWh_2025": 0.015
+  },
+  {
+    "flagCode": "BT",
+    "country": "Bhutan",
+    "ElectricityCostUSDPerkWh_2025": 0.015
+  },
+  {
+    "flagCode": "SY",
+    "country": "Syria",
+    "ElectricityCostUSDPerkWh_2025": 0.014
+  },
+  {
+    "flagCode": "KG",
+    "country": "Kyrgyzstan",
+    "ElectricityCostUSDPerkWh_2025": 0.014
+  },
+  {
+    "flagCode": "SD",
+    "country": "Sudan",
+    "ElectricityCostUSDPerkWh_2025": 0.01
+  },
+  {
+    "flagCode": "ET",
+    "country": "Ethiopia",
+    "ElectricityCostUSDPerkWh_2025": 0.006
+  },
+  {
+    "flagCode": "IR",
+    "country": "Iran",
+    "ElectricityCostUSDPerkWh_2025": 0.003
+  }
+]
