@@ -520,11 +520,84 @@ for col in ["RetailPrice", "WholesalePrice"]:
 google_ws["cn"] = google_ws["Name"].str.upper()
 google_ws["WholesalePrice_MWh"] = google_ws["WholesalePrice"] * 1000
 
-# Manual wholesale price fallback for countries missing from both CSVs.
-# Liberia: ~$0.47/kWh retail (World Bank) → $470/MWh × 0.45 ≈ $212/MWh
-# Antarctica: no commercial electricity market — intentionally stays NaN
+# ── Grid-class-specific wholesale-to-retail ratios ──────────────────────────
+# Replaces the flat 0.45 assumption for Tier 2 (globpetro) countries.
+# Ratios are based on the grid classification framework used in
+# WholesaleEstimates.csv, calibrated with actual market data where available.
+#
+# Grid classes & typical ratios:
+#   Deregulated/Green (high tax):   0.20–0.30  (heavy taxes/levies on retail)
+#   Industrial/Fossil Heavy:        0.40–0.55  (moderate tax, regulated)
+#   State-regulated (developing):   0.55–0.70  (thin/absent wholesale market)
+#   Oil/Diesel Dependent:           0.65–0.80  (generation-dominated cost)
+#
+# Sources: WholesaleEstimates.csv grid classes, EMBER 2024, Eurostat,
+#          EPIAS (Turkey), HUPX (Hungary), KEPCO (South Korea), ALPEX (Albania),
+#          Climatescope 2024, IEA Energy Prices 2024
+COUNTRY_WS_RATIO = {
+    # ── Balkans / SE Europe: Industrial/Fossil, deregulated-ish ──
+    "ALBANIA":              0.50,    # ALPEX DAM avg ~€90/MWh vs retail ~€127 → ~0.50
+    "BOSNIA AND HERZ.":     0.50,    # Similar to Albania, regulated + SEEPEX coupling
+    "SERBIA":               0.50,    # SEEPEX wholesale ~€100/MWh vs retail €135
+    "NORTH MACEDONIA":      0.50,    # Balkan regional; coupled with HUPX/SEEPEX
+    "MONTENEGRO":           0.50,    # Small market, Balkan regional pricing
+    "KOSOVO":               0.50,    # ALPEX coupled market with Albania
+
+    # ── EU Central/Eastern: Industrial/Fossil Heavy ──
+    "HUNGARY":              0.50,    # HUPX 2024 avg ~€95/MWh vs retail €174 → ~0.55
+    "TURKEY":               0.55,    # EPIAS 2024 avg $91/MWh vs retail $104 → ~0.87
+                                     # but Turkey's retail is artificially suppressed;
+                                     # use 0.55 for industrial-heavy regulated market
+    "UKRAINE":              0.55,    # State-regulated, wartime subsidies
+    "GEORGIA":              0.50,    # Hydro-heavy, regulated, low taxes
+
+    # ── East Asia: regulated, state-utility dominated ──
+    "SOUTH KOREA":          0.65,    # KEPCO SMP ~KRW126 vs industrial KRW155 → ~0.81
+                                     # but household retail much higher; use 0.65 (IEA)
+    "TAIWAN":               0.60,    # Taipower regulated; wholesale ~NT$2.3 vs retail
+                                     # NT$3.76 → ~0.61. Industrial/Fossil Heavy
+
+    # ── Middle East / North Africa: fossil-subsidized ──
+    "EGYPT":                0.40,    # Heavily subsidized, state-set tariffs
+    "IRAQ":                 0.40,    # Massive fuel subsidies, state grid
+    "SYRIA":                0.40,    # Subsidized, conflict-disrupted
+    "JORDAN":               0.50,    # Moderate subsidies, partly deregulated
+    "MOROCCO":              0.50,    # ONEE regulated; industrial MAD 0.61–1.33/kWh
+    "TUNISIA":              0.50,    # State utility STEG, moderate subsidies
+
+    # ── Latin America / Caribbean ──
+    "HONDURAS":             0.55,    # MER spot wholesale ~$120–150/MWh vs retail $235
+    "PANAMA":               0.55,    # MER coupled, wholesale ~$100–130/MWh
+    "CUBA":                 0.40,    # State-controlled, heavily subsidized retail
+    "TRINIDAD AND TOBAGO":  0.60,    # Gas-dependent island; oil/diesel class
+    "SURINAME":             0.55,    # State utility EBS, regulated
+
+    # ── Other ──
+    "LIBERIA":              0.45,    # Updated ratio (was hardcoded to 0.45 anyway)
+    "NORTH KOREA":          0.70,    # State-controlled, minimal markup
+    "PALESTINE":            0.55,    # Israel-dependent grid, regulated
+    "N. CYPRUS":            0.60,    # Turkey-connected, diesel supplemented
+}
+
+# ── Manual wholesale prices for countries missing from BOTH price CSVs ──────
+# These are direct estimates from research, not derived from retail × ratio.
+# Sources: World Bank, IEA, Climatescope, regional exchange data
 MANUAL_WHOLESALE = {
-    "LIBERIA": (212.0, "manual (retail×0.45, World Bank)"),
+    "LIBERIA":              (212.0,   "manual (World Bank retail×0.45)"),
+    "CÔTE D'IVOIRE":        ( 55.0,   "manual (IEA/WB ~$120/MWh retail × 0.45)"),
+    "GUINEA":               ( 72.0,   "manual (WB ~$160/MWh retail × 0.45)"),
+    "GUYANA":               ( 85.0,   "manual (GPL tariff ~$190/MWh × 0.45)"),
+    "NORTH MACEDONIA":      ( 85.0,   "manual (Balkan regional ~€80/MWh)"),
+    "KOSOVO":               ( 90.0,   "manual (ALPEX 2024 ~€90/MWh)"),
+    "MONTENEGRO":           ( 85.0,   "manual (Balkan regional ~€80/MWh)"),
+    "PALESTINE":            ( 70.0,   "manual (IEC tariff-based)"),
+    "N. CYPRUS":            (100.0,   "manual (Turkey-connected, diesel backup)"),
+    "NORTH KOREA":          ( 50.0,   "manual (minimal market, state-set)"),
+    "PUERTO RICO":          ( 90.0,   "manual (LUMA ~$200/MWh retail × 0.45)"),
+    "SOLOMON IS.":          (250.0,   "manual (diesel island, high cost)"),
+    "SOLOMON ISLANDS":      (250.0,   "manual (diesel island, high cost)"),
+    "NEW CALEDONIA":        (120.0,   "manual (French territory, diesel/nickel)"),
+    # Antarctica: no commercial electricity market — intentionally stays NaN
 }
 
 ###############################################################################
@@ -777,7 +850,9 @@ for _, pair in pairs_df.iterrows():
         else:
             gp = globpetro[globpetro["cn"] == cn]
             if len(gp) and pd.notna(gp.iloc[0]["Avg_MWh"]):
-                p, s = gp.iloc[0]["Avg_MWh"] * 0.45, "globpetro×0.45"
+                ratio = COUNTRY_WS_RATIO.get(cn, 0.45)
+                p = gp.iloc[0]["Avg_MWh"] * ratio
+                s = f"globpetro×{ratio:.2f}"
             elif cn in MANUAL_WHOLESALE:
                 p, s = MANUAL_WHOLESALE[cn]
             else:
