@@ -30,6 +30,7 @@ from shapely.strtree import STRtree
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.patheffects
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm, to_hex
 import warnings, sys, json, time, math
 from urllib.request import Request, urlopen
@@ -125,18 +126,22 @@ def _compute_cable_and_losses(gross_mw, distance_km, p):
     is_ac = (p["cable_type"] == "AC")
     n_cond = p["n_conductors"]
 
-    # Current calculation
+    # Current calculation — per-conductor current for loss/sizing
     if is_ac:
-        current = (gross_mw * 1e6) / (math.sqrt(3) * V_kV * 1e3 * 0.95)
+        # AC three-phase: total current, then split across 3 conductors for losses
+        I_total = (gross_mw * 1e6) / (math.sqrt(3) * V_kV * 1e3 * 0.95)
+        current = I_total  # per-phase current (already per-conductor for 3-phase)
         mva     = gross_mw / (math.sqrt(3) * 0.95)
     else:
-        current = (gross_mw * 1e6) / (V_kV * 1e3 * 0.95)
-        mva     = gross_mw / 0.95  # used only for AC substation components
+        # HVDC bipole: PF=1.0 for DC; current splits across n_conductors (2 poles)
+        I_total = (gross_mw * 1e6) / (V_kV * 1e3)  # No PF derating for DC
+        current = I_total / n_cond                    # Per-pole current
+        mva     = gross_mw  # used only for AC substation components
 
-    # Cable physical properties
+    # Cable physical properties (per-conductor)
     csa = current * 0.3551 + 0.0001          # cross-section area mm²
-    R   = 1.724e-8 * distance_km * 1000 / (csa / 1e6)  # resistance Ω
-    cable_loss_kw = current**2 * R / 1000
+    R   = 1.724e-8 * distance_km * 1000 / (csa / 1e6)  # resistance Ω per conductor
+    cable_loss_kw = n_cond * current**2 * R / 1000       # total loss across all conductors
 
     # Cable material cost (CSA × $/m × conductors × length)
     cable_mat = csa * 0.3476 * n_cond * distance_km * 1000
@@ -177,8 +182,8 @@ def _compute_cable_and_losses(gross_mw, distance_km, p):
     total_loss_kw = cable_loss_kw + (1 - _SUB_EFF) * gross_mw * 1000
     net_mw = gross_mw - total_loss_kw / 1000
 
-    # Cable CAPEX (scaled by gross/net to account for oversizing)
-    cable_capex = (cable_mat + inst_cost + off_sub + on_sub) / net_mw * gross_mw
+    # Cable CAPEX — all components already sized for gross_mw, no further scaling
+    cable_capex = cable_mat + inst_cost + off_sub + on_sub
 
     return total_loss_kw, cable_capex, net_mw
 
@@ -187,8 +192,15 @@ def _solve_gross_mw(net_target_mw, distance_km, p):
     """Iteratively solve for Gross MW that delivers net_target_mw after losses.
     The circular dependency: Gross → cable loss → Net, where losses depend on Gross.
     Uses simple bisection (no scipy dependency).
+    Returns gross_mw, or None if infeasible (losses exceed generation).
     """
-    lo, hi = net_target_mw, net_target_mw * 2.0
+    # Check feasibility: even at 10x gross, can we deliver net_target?
+    hi = net_target_mw * 10.0
+    _, _, net_at_hi = _compute_cable_and_losses(hi, distance_km, p)
+    if net_at_hi < net_target_mw:
+        return None  # Infeasible — cable too long for this plant size
+
+    lo = net_target_mw
     for _ in range(60):  # ~18 digits of precision
         mid = (lo + hi) / 2.0
         _, _, net = _compute_cable_and_losses(mid, distance_km, p)
@@ -202,6 +214,7 @@ def _solve_gross_mw(net_target_mw, distance_km, p):
 def compute_lcoe_and_cable_loss(distance_km, size_label="1GW"):
     """Compute LCOE, cable loss %, net MW, and gross MW for a given size & distance.
     Returns (lcoe_$/MWh, loss_pct, net_mw, gross_mw).
+    Returns (float('inf'), 100.0, 0, 0) if cable distance makes delivery infeasible.
     """
     p = PLANT_SIZES[size_label]
     net_target = p["net_mw"]
@@ -210,8 +223,14 @@ def compute_lcoe_and_cable_loss(distance_km, size_label="1GW"):
 
     # Solve for Gross MW that yields net_target after cable + substation losses
     gross_mw = _solve_gross_mw(net_target, distance_km, p)
+    if gross_mw is None:
+        return float('inf'), 100.0, 0, 0  # Infeasible
+
     total_loss_kw, cable_capex, net_mw = _compute_cable_and_losses(
         gross_mw, distance_km, p)
+
+    if net_mw <= 0:
+        return float('inf'), 100.0, 0, 0  # Infeasible
 
     # Plant CapEx (sum of 6 base items, scaled by gross/net)
     plant_total = sum(capex_base)
@@ -368,7 +387,7 @@ def assign_regional_zone(country_upper, landing_lat, landing_lon):
 ###############################################################################
 # SECTION 0e — COUNTRY ELECTRICITY CONSUMPTION (TWh/yr)
 #              Source: IEA / Ember 2022-2023.  Keys = UPPERCASE Natural Earth
-#              110m NAME field.  Used to size plants for non-US grids.
+#              10m NAME field.  Used to size plants for non-US grids.
 ###############################################################################
 COUNTRY_CONSUMPTION_TWH = {
     # Large economies
@@ -543,7 +562,7 @@ print(f"  Total US demand: {demand_by_ba['total_demand_mwh'].sum() / 1e9:.1f} TW
 
 # 2d. Global country-level prices (for non-US vents)
 world = gpd.read_file(
-    "https://naciscdn.org/naturalearth/110m/cultural/ne_110m_admin_0_countries.zip")
+    "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries.zip")
 world["cn"] = world["NAME"].str.upper()
 
 globpetro = pd.read_csv(DATA_DIR / "globalpetro_retail.csv")
@@ -796,6 +815,10 @@ REGIONAL_ZONES = {
          "anchor_lat": 36.06, "anchor_lon": 103.83,
          "wholesale_usd_mwh": 42.0, "source": "NDRC NW ~CNY0.30/kWh",
          "consumption_twh": 850.0},
+        {"code": "CN-SW",  "name": "Southwest Grid",
+         "anchor_lat": 30.57, "anchor_lon": 104.07,
+         "wholesale_usd_mwh": 48.0, "source": "NDRC SW ~CNY0.34/kWh (Sichuan/Yunnan)",
+         "consumption_twh": 1220.0},
     ],
     # ── Canada (AESO, IESO, HQ, BC Hydro, 2025) ──
     "CANADA": [
@@ -1061,9 +1084,8 @@ for pair_i, (_, pair) in enumerate(pairs_df.iterrows()):
         sub_lats_p.append(np.nan)
         sub_lons_p.append(np.nan)
         sub_kvs_p.append(np.nan)
-        ba_near = ba_gdf.geometry.distance(pt).idxmin()
-        ba_codes_p.append(ba_gdf.loc[ba_near, "BA_Abbrev"])
-        ba_names_p.append(ba_gdf.loc[ba_near, "BAL_AUTH"])
+        ba_codes_p.append("")          # Non-US vents have no US BA code
+        ba_names_p.append("")
 
 pairs_df["cable_distance_km"]  = cable_dists_p
 pairs_df["nearest_substation"] = sub_names_p
@@ -2002,9 +2024,11 @@ market_agg = market_agg[market_agg["baseload_twh"] > 0].copy()
 # Compute demand and revenue using baseload demand
 market_agg["demand_avg_gw"]    = market_agg["baseload_twh"] * 1e6 / 8760 / 1000
 market_agg["cost_advantage"]   = market_agg["wholesale_MWh"] - market_agg["best_lcoe_MWh"]
-market_agg["annual_revenue_b"] = (market_agg["baseload_twh"] * 1e6 * _CF
+# NOTE: _CF (capacity factor) applies to supply-side (plant output), NOT demand.
+# TAM revenue uses baseload demand directly — no CF reduction on demand.
+market_agg["annual_revenue_b"] = (market_agg["baseload_twh"] * 1e6
                                   * market_agg["wholesale_MWh"] / 1e9)
-market_agg["annual_margin_b"]  = (market_agg["baseload_twh"] * 1e6 * _CF
+market_agg["annual_margin_b"]  = (market_agg["baseload_twh"] * 1e6
                                   * market_agg["cost_advantage"] / 1e9)
 
 country_tam = market_agg.sort_values("annual_revenue_b", ascending=False).reset_index(drop=True)
@@ -2213,35 +2237,52 @@ _inside = gpd.sjoin(_grid_gdf, _ws_pre[["geometry", "best_lcoe", "NAME"]],
                     predicate="within", how="inner")
 print(f"  Coverage grid: {len(_flat_lon_s)} cells → {len(_inside)} inside reachable countries")
 
-# ── 12d. Select top-30 sites, cluster nearby vents into single labels ──────
-_TOP_N = 30
-top_sites = valid_w.nsmallest(_TOP_N, "lcoe_MWh").copy()
+# ── 12d. Major cities served by profitable vents ──────────────────────────
+# Map each addressable market to its principal demand city.
+# Keys match market_key values from country_tam (country name, or "Country:Zone",
+# or "US:BA").
+MAJOR_CITIES = {
+    # East Asia
+    "China:CN-E":       ("Shanghai",       31.23,  121.47),
+    "South Korea":      ("Seoul",          37.57,  126.98),
+    "Taiwan":           ("Taipei",         25.03,  121.57),
+    "Japan:JP-TKY":     ("Tokyo",          35.68,  139.69),
+    "Japan:JP-KYU":     ("Fukuoka",        33.59,  130.40),
+    # Southeast Asia / Oceania
+    "Indonesia":        ("Jakarta",        -6.21,  106.85),
+    "Philippines":      ("Manila",         14.60,  120.98),
+    "New Zealand":      ("Auckland",      -36.85,  174.76),
+    # Europe
+    "Italy":            ("Rome",           41.90,   12.50),
+    "France":           ("Paris",          48.86,    2.35),
+    "Turkey":           ("Istanbul",       41.01,   28.98),
+    "Norway":           ("Oslo",           59.91,   10.75),
+    "Greece":           ("Athens",         37.98,   23.73),
+    "Iceland":          ("Reykjavik",      64.15,  -21.94),
+    # Americas
+    "Mexico":           ("Mexico City",    19.43,  -99.13),
+    "US:CISO":          ("San Francisco",   37.77, -122.42),
+    "US:BPAT":          ("Seattle",        47.61, -122.33),
+    "US:HEC":           ("Honolulu",       21.31, -157.86),
+    "Canada:CA-BC":     ("Vancouver",      49.28, -123.12),
+}
 
-# Cluster nearby sites so labels don't overlap: merge vents within 5° of each
-# other into a single label showing the best vent + count of nearby siblings
-_CLUSTER_DEG = 5.0          # merge radius in degrees
-clusters = []               # list of dicts describing each label
-_used = set()
-for idx, r in top_sites.iterrows():
-    if idx in _used:
-        continue
-    # find all top-30 vents within _CLUSTER_DEG of this one
-    nearby_mask = (
-        (abs(top_sites["latitude"] - r["latitude"]) < _CLUSTER_DEG) &
-        (abs(top_sites["longitude"] - r["longitude"]) < _CLUSTER_DEG) &
-        (~top_sites.index.isin(_used))
-    )
-    nearby = top_sites[nearby_mask].sort_values("lcoe_MWh")
-    _used.update(nearby.index.tolist())
-    best_row = nearby.iloc[0]
-    clusters.append({
-        **best_row.to_dict(),
-        "_n_in_cluster": len(nearby),
-        "_cluster_idx": len(clusters),
-    })
-
-label_sites = pd.DataFrame(clusters)
-print(f"  Top {_TOP_N} sites → {len(label_sites)} labels (clustered)")
+# Build city label data by joining with country_tam
+_city_labels_data = []
+for _, row in country_tam.iterrows():
+    mk = row["market_key"]
+    if mk in MAJOR_CITIES:
+        cname, clat, clon = MAJOR_CITIES[mk]
+        _city_labels_data.append(dict(
+            city=cname, lat=clat, lon=clon,
+            market_key=mk,
+            demand_gw=row["demand_avg_gw"],
+            rev_b=row["annual_revenue_b"],
+            margin_b=row["annual_margin_b"],
+            wholesale=row["wholesale_MWh"],
+            lcoe=row["best_lcoe_MWh"],
+        ))
+print(f"  City labels: {len(_city_labels_data)} markets matched to cities")
 
 # ── 12e. Figure layout — full-width map with annotations ───────────────────
 fig3 = plt.figure(figsize=(32, 18))
@@ -2275,64 +2316,48 @@ if len(_inside):
         _inside.geometry.x, _inside.geometry.y,
         c=_colors, s=7, edgecolor="none", zorder=2, marker="s")
 
-# Vent markers (all vents as small dots for context) — shifted longitudes
-ax_map.scatter(_shift_lon_arr(valid_w["longitude"].values), valid_w["latitude"],
-               s=12, c="#FFFFFF", alpha=0.4, edgecolor="none", zorder=4)
+# City markers — small dots at each served city
+if _city_labels_data:
+    _city_lons_s = _shift_lon_arr(np.array([c["lon"] for c in _city_labels_data]))
+    _city_lats = np.array([c["lat"] for c in _city_labels_data])
+    ax_map.scatter(_city_lons_s, _city_lats,
+                   s=30, c="#FFFFFF", edgecolor="#00F5FF", linewidth=0.8,
+                   zorder=6, alpha=0.9)
 
-# Highlight labeled sites with larger marker — shifted longitudes
-ax_map.scatter(_shift_lon_arr(label_sites["longitude"].values), label_sites["latitude"],
-               s=50, c="#00F5FF", edgecolor="white", linewidth=0.8,
-               zorder=6, alpha=0.9)
+# ── 12g. City name labels with WS & LCOE (simple text above each dot) ────────
+for cd in _city_labels_data:
+    cx = _shift_lon(cd["lon"])
+    cy = cd["lat"]
+    # City name (bold)
+    ax_map.text(cx, cy + 4.5, cd["city"],
+                fontsize=6.5, color="#FFFFFF", family="monospace",
+                fontweight="bold", ha="center", va="bottom",
+                zorder=8)
+    # WS & LCOE line — bold labels, normal-weight values
+    # Build as a list of (text, bold?) segments rendered via individual text calls
+    _ws_val = f"${cd['wholesale']:.2f}"
+    _lcoe_val = f"${cd['lcoe']:.2f}"
+    _full = f"WS {_ws_val} | LCOE {_lcoe_val}"
+    # Approximate character width in degrees at fontsize 5.5 on a 32-in/370° axis
+    _cw = 370 / (32 * 0.96) * 0.048 * (5.5 / 6.0)  # ~0.60° per char
+    _total_w = len(_full) * _cw
+    _x0 = cx - _total_w / 2  # left edge for centered layout
+    _segments = [
+        ("WS ",       True),
+        (_ws_val,     False),
+        (" | ",       False),
+        ("LCOE ",     True),
+        (_lcoe_val,   False),
+    ]
+    _xc = _x0
+    for _seg_text, _seg_bold in _segments:
+        ax_map.text(_xc, cy + 2, _seg_text,
+                    fontsize=5.5, color="#E2E8F0", family="monospace",
+                    fontweight="bold" if _seg_bold else "normal",
+                    ha="left", va="bottom", zorder=8)
+        _xc += len(_seg_text) * _cw
 
-# ── Country TAM labels (top markets by revenue) ──────────────────────────────
-if SHOW_COUNTRY_TAM_LABELS:
-    _TAM_LABEL_OFFSETS = {
-        # Manual offsets for countries where centroid clashes with vent callouts
-        "Taiwan":                       (6, -8),
-        "United States of America":     (-15, -12),
-        "Japan":                        (12, 5),
-        "France":                       (0, -5),
-        "New Zealand":                  (5, -5),
-        "United Kingdom":               (-3, 5),
-        "Guatemala":                    (-8, -5),
-    }
-    for _cn, _tr in map_country_tam.head(10).iterrows():
-        _match = _world_shifted[_world_shifted["NAME"] == _cn]
-        if len(_match) == 0:
-            continue
-        _pt = _match.geometry.representative_point().iloc[0]
-        _dx, _dy = _TAM_LABEL_OFFSETS.get(_cn, (0, 0))
-        _lbl = f"{_cn[:16]}\n${_tr.rev_b:.1f}B | {_tr.demand_gw:.0f} GW"
-        ax_map.text(
-            _pt.x + _dx, _pt.y + _dy, _lbl,
-            fontsize=5.5, color="#FFFFFF", family="monospace",
-            fontweight="bold", ha="center", va="center",
-            bbox=dict(facecolor="#0A0E27", alpha=0.85,
-                      edgecolor="#64748B", linewidth=0.5,
-                      boxstyle="round,pad=0.2"),
-            zorder=8)
-
-# ── US Grid Saturation annotation ─────────────────────────────────────────
-if SHOW_US_SATURATION_BOX and len(us_prof) and _ba_sat:
-    _sat_lines = ["US GRID ACCESS"]
-    for _ba in sorted(_ba_sat, key=lambda b: -_ba_sat[b][0]):
-        _s, _d, _p = _ba_sat[_ba]
-        _ba_short = {"BPAT": "PNW", "CISO": "CA", "HEC": "HI"}.get(_ba, _ba)
-        _sat_lines.append(f"  {_ba_short}: {_s:.1f} GW / {_d:.1f} GW demand ({_p:.0f}%)")
-    _sat_lines.append("  East Coast: 0 GW — no vent access")
-    _us_sat_text = "\n".join(_sat_lines)
-    ax_map.annotate(
-        _us_sat_text,
-        xy=(_shift_lon(-124), 46),
-        xytext=(_shift_lon(-55), 58),
-        fontsize=5.5, color="#FF9F43", family="monospace", fontweight="bold",
-        bbox=dict(facecolor="#0A0E27", alpha=0.95,
-                  edgecolor="#FF9F43", linewidth=1.2,
-                  boxstyle="round,pad=0.4"),
-        arrowprops=dict(arrowstyle="->", color="#FF9F43", lw=1.0),
-        zorder=11)
-
-# Map bounds and styling — Pacific-centered (shifted: -180 to +180 around MAP_CENTER_LON)
+# Map bounds and styling — Pacific-centered
 ax_map.set_xlim(-185, 185)
 ax_map.set_ylim(-72, 78)
 ax_map.set_title(
@@ -2343,153 +2368,6 @@ ax_map.set_xticks([])
 ax_map.set_yticks([])
 for spine in ax_map.spines.values():
     spine.set_color("#334155")
-
-# ── 12g. Annotation callout labels for top-30 sites (clustered) ──────────────
-# Offsets keyed by vent name_id (best vent in each cluster).
-# Format: name_id → (dx, dy) offset in degrees for the annotation
-# ── Initial offset hints (ocean-side preference) ─────────────────────────────
-# These set the *preferred* direction for each label.  The automatic overlap
-# resolver below will nudge labels further if any bounding boxes collide.
-_OFFSETS = {
-    # Western Pacific / Asia — ocean is east / south → label right
-    "SPOT, Yonaguni Knoll IV":          (  5,  -8),
-    "Myojin Knoll":                     (  5,   6),
-    "Kagoshima Bay":                    (  5,  -5),
-    "SuSu Knolls":                      (  5,   5),
-    "Clark volcano":                    (  5,  -5),
-    # SW Pacific — ocean north / east → label right
-    "Calypso Vents":                    (  5,   5),
-    "Brothers volcano":                 (  5,  -5),
-    # Central Pacific — open ocean
-    "Loihi Seamount":                   (  5,  -5),
-    # Eastern Pacific — ocean is west → label left
-    "Magic Mountain":                   (-25,   5),
-    "Sasquatch Field":                  (-25,  -5),
-    "NESCA":                            (-25,  -5),
-    "Sea Cliff":                        (-25,   5),
-    "Guaymas Basin, Southern Trough":   (-25,   5),
-    "Pescadero Basin, Auka":            (-25,  -5),
-    "EPR, 21 N":                        (-25,  -5),
-    # Atlantic / Europe
-    "Grimsey Field":                    (-25,  -5),
-    "Loki's Castle":                    (-25,  -5),
-    "Kolumbo":                          (  5,   5),
-    "Yokosuka":                         (  5,   5),
-    "SPOT, Hatoma Knoll":               (  5,  -5),
-}
-
-# ── Estimate label bounding-box size in data (degree) coordinates ────────────
-# Figure is 32 × 18 in;  axes span 370° × 150°.
-# A 4-line monospace label at fontsize 6 is roughly:
-#   width  ≈ 28 chars × 0.048 in ≈ 1.34 in → 1.34 × (370 / (32 × 0.96)) ≈ 16.1°
-#   height ≈ 4 lines  × 0.10 in  ≈ 0.40 in → 0.40 × (150 / (18 × 0.88)) ≈  3.8°
-# With padding (boxstyle round,pad=0.35) add ~2° each side → total ~20° × ~8°
-_LABEL_W = 20.0   # estimated label width in degrees
-_LABEL_H =  9.0   # estimated label height in degrees
-_PAD     =  1.5   # minimum gap between labels in degrees
-
-# ── Build label records with initial positions ───────────────────────────────
-_labels = []
-for _, r in label_sites.iterrows():
-    site_full = str(r["name_id"])
-    site = site_full[:28]
-    lcoe_val = r["lcoe_MWh"]
-    dist_km = r["cable_distance_km"]
-    loss_pct = r["cable_loss_pct"]
-    psize = str(r.get("plant_size", "—"))
-    cn = str(r["nearest_country"])
-    n_cluster = int(r["_n_in_cluster"])
-
-    if lcoe_val < 45:
-        box_color = "#22C55E"; text_color = "#22C55E"
-    elif lcoe_val < 80:
-        box_color = "#86EFAC"; text_color = "#86EFAC"
-    elif lcoe_val < 150:
-        box_color = "#FCD34D"; text_color = "#FCD34D"
-    else:
-        box_color = "#EF4444"; text_color = "#EF4444"
-
-    cluster_note = f"  (+{n_cluster - 1} nearby)" if n_cluster > 1 else ""
-    ws_val = r.get("wholesale_MWh", 0)
-    zone = str(r.get("zone_code", "")) if pd.notna(r.get("zone_code")) else ""
-    market_str = zone if zone else cn[:18]
-    label_text = (
-        f"{site}{cluster_note}\n"
-        f"LCOE: ${lcoe_val:.1f}  |  WS: ${ws_val:.0f}/MWh\n"
-        f"Market: {market_str}  |  {psize}\n"
-        f"Dist: {dist_km:.0f} km  |  {loss_pct:.1f}% loss"
-    )
-
-    dx, dy = _OFFSETS.get(site_full, _OFFSETS.get(cn, (8, -5)))
-    vx = _shift_lon(r["longitude"])
-    vy = r["latitude"]
-
-    _labels.append(dict(
-        name=site_full, vx=vx, vy=vy,
-        dx=dx, dy=dy,
-        text=label_text, box_color=box_color, text_color=text_color,
-    ))
-
-# ── Automatic overlap resolver ───────────────────────────────────────────────
-# Iteratively nudge labels vertically until no bounding boxes overlap.
-# Preserves the ocean-side (dx) direction; only adjusts dy.
-def _label_bbox(lb):
-    """Return (x0, y0, x1, y1) for a label's bounding box."""
-    ax = lb["vx"] + lb["dx"]           # left edge of text (ha="left")
-    cy = lb["vy"] + lb["dy"]           # vertical centre (va="center")
-    return (ax, cy - _LABEL_H / 2, ax + _LABEL_W, cy + _LABEL_H / 2)
-
-def _boxes_overlap(b1, b2):
-    """Check if two (x0, y0, x1, y1) boxes overlap (with padding)."""
-    return not (b1[2] + _PAD < b2[0] or b2[2] + _PAD < b1[0] or
-                b1[3] + _PAD < b2[1] or b2[3] + _PAD < b1[1])
-
-# Sort labels top-to-bottom (highest latitude first) so the greedy sweep is
-# deterministic: when two labels collide the *lower* one gets pushed down.
-_labels.sort(key=lambda lb: -(lb["vy"] + lb["dy"]))
-
-_MAX_ITERS = 60
-for _iter in range(_MAX_ITERS):
-    _any_moved = False
-    for i in range(len(_labels)):
-        for j in range(i + 1, len(_labels)):
-            bi = _label_bbox(_labels[i])
-            bj = _label_bbox(_labels[j])
-            if not _boxes_overlap(bi, bj):
-                continue
-            # Vertical overlap amount (positive = overlapping)
-            oy = min(bi[3], bj[3]) - max(bi[1], bj[1]) + _PAD
-            if oy <= 0:
-                continue
-            # Also check horizontal overlap — skip if boxes don't share x-range
-            ox = min(bi[2], bj[2]) - max(bi[0], bj[0]) + _PAD
-            if ox <= 0:
-                continue
-            # Push the lower label (j, since sorted top-down) further down
-            # by the full overlap amount.  This avoids oscillation.
-            _labels[j]["dy"] -= oy
-            _any_moved = True
-    if not _any_moved:
-        break
-
-if _iter > 0:
-    print(f"  Label overlap resolver: {_iter + 1} iterations")
-
-# ── Render labels at their resolved positions ────────────────────────────────
-for lb in _labels:
-    ax_map.annotate(
-        lb["text"],
-        xy=(lb["vx"], lb["vy"]),
-        xytext=(lb["vx"] + lb["dx"], lb["vy"] + lb["dy"]),
-        fontsize=6.0, color=lb["text_color"], family="monospace",
-        fontweight="bold",
-        va="center", ha="left",
-        bbox=dict(facecolor="#0A0E27", alpha=0.93,
-                  edgecolor=lb["box_color"], linewidth=1.2,
-                  boxstyle="round,pad=0.35"),
-        arrowprops=dict(arrowstyle="->", color=lb["box_color"],
-                        lw=1.0, connectionstyle="arc3,rad=0.12"),
-        zorder=10)
 
 # ── 12h. Colorbar ───────────────────────────────────────────────────────────
 ax_cbar = fig3.add_axes([0.30, 0.02, 0.40, 0.015])
@@ -2517,12 +2395,809 @@ ax_map.text(0.99, 0.01, summary, transform=ax_map.transAxes,
                       edgecolor="#334155", linewidth=0.5,
                       boxstyle="round,pad=0.3"))
 
-# ── 12j. Save ────────────────────────────────────────────────────────────────
+# ── 12j. Save (backup existing map first) ─────────────────────────────────────
+import shutil
 world_map_path = OUTPUT_DIR / "world_lcoe_tam_analysis.png"
+_backup_path = OUTPUT_DIR / "world_lcoe_tam_analysis_vents.png"
+if world_map_path.exists() and not _backup_path.exists():
+    shutil.copy2(world_map_path, _backup_path)
+    print(f"  Backed up previous map → {_backup_path}")
 fig3.savefig(world_map_path, dpi=180, bbox_inches="tight",
              facecolor=fig3.get_facecolor())
 plt.close()
 print(f"  Saved → {world_map_path}")
+
+###############################################################################
+# SECTION 12b: WORLD MAP — COASTLINE-ONLY LCOE HEATMAP
+###############################################################################
+print("\n" + "=" * 80)
+print("SECTION 12b: GENERATING COASTLINE LCOE HEATMAP")
+print("=" * 80)
+
+# ── 12b-a. Identify reachable countries ─────────────────────────────────────
+_valid_pairs_12b = pairs_df[
+    pairs_df["lcoe_MWh"].notna() & np.isfinite(pairs_df["lcoe_MWh"])
+].copy()
+_reachable_names = set(_valid_pairs_12b["country_name"].unique())
+_reachable_world = world[world["NAME"].isin(_reachable_names)].copy()
+print(f"  Reachable countries: {len(_reachable_names)}")
+
+# ── 12b-b. Filter & clip global coastline to reachable countries ────────────
+print("  Filtering coastline to reachable countries...")
+_reach_union = _reachable_world.geometry.unary_union.buffer(0.1)
+_coast_mask = coastline_10m.intersects(_reach_union)
+_reach_coast = coastline_10m[_coast_mask].copy()
+_reach_coast = gpd.clip(_reach_coast, _reachable_world)
+print(f"  Coastline segments in reachable countries: {len(_reach_coast)}")
+
+# ── 12b-c. Sample coastline every 100 km ───────────────────────────────────
+_WORLD_SAMPLE_KM = 100
+print(f"  Sampling coastline every {_WORLD_SAMPLE_KM} km...")
+_coast_proj = _reach_coast.to_crs("+proj=eck4 +datum=WGS84 +units=m")
+
+_wc_points = []
+_wc_seg_ids = []       # track which segment each point came from (for LineCollection)
+_seg_counter = 0
+for _seg_i, _line in enumerate(_coast_proj.geometry):
+    if _line.is_empty:
+        continue
+    # Handle both LineString and MultiLineString from clip
+    if _line.geom_type == "MultiLineString":
+        _lines_iter = list(_line.geoms)
+    else:
+        _lines_iter = [_line]
+    for _sub_line in _lines_iter:
+        _len_m = _sub_line.length
+        # Skip tiny clip artifacts (< 5 km in projected coords)
+        if _len_m < 5000:
+            continue
+        _n_pts = max(1, int(_len_m / (_WORLD_SAMPLE_KM * 1000)))
+        for _j in range(_n_pts + 1):
+            _frac = _j / max(_n_pts, 1)
+            _pt = _sub_line.interpolate(_frac, normalized=True)
+            _wc_points.append(_pt)
+            _wc_seg_ids.append(_seg_counter)
+        _seg_counter += 1
+
+_wc_gdf = gpd.GeoDataFrame(geometry=_wc_points, crs=_coast_proj.crs)
+_wc_gdf["seg_id"] = _wc_seg_ids
+_wc_gdf = _wc_gdf.to_crs("EPSG:4326")
+print(f"  Generated {len(_wc_gdf)} coastline sample points ({_seg_counter} segments)")
+
+# ── 12b-d. Assign country to each coastal point ────────────────────────────
+print("  Assigning countries to coastal points...")
+# Buffer country polygons slightly so coastal points (on polygon edge) match
+_reach_buf = _reachable_world.copy()
+_reach_buf["geometry"] = _reach_buf.geometry.buffer(0.05)
+_wc_gdf = gpd.sjoin(
+    _wc_gdf, _reach_buf[["NAME", "ISO_A3", "geometry"]],
+    how="left", predicate="within"
+)
+_wc_gdf = _wc_gdf[~_wc_gdf.index.duplicated(keep="first")]
+# Fallback: points that still have no country → nearest
+_no_country = _wc_gdf["NAME"].isna()
+if _no_country.sum() > 0:
+    _rw_tree = STRtree(_reachable_world.geometry.values)
+    for _idx in _wc_gdf[_no_country].index:
+        _pt = _wc_gdf.loc[_idx, "geometry"]
+        _nearest_i = _rw_tree.nearest(_pt)
+        _wc_gdf.loc[_idx, "NAME"] = _reachable_world.iloc[_nearest_i]["NAME"]
+        _wc_gdf.loc[_idx, "ISO_A3"] = _reachable_world.iloc[_nearest_i]["ISO_A3"]
+_wc_gdf = _wc_gdf[_wc_gdf["NAME"].notna()].copy()
+_wc_gdf.rename(columns={"NAME": "country_name"}, inplace=True)
+print(f"  Points with country: {len(_wc_gdf)} across {_wc_gdf['country_name'].nunique()} countries")
+
+# ── 12b-e. Compute LCOE at each coastal point ──────────────────────────────
+print("  Computing LCOE for coastline points...")
+
+# e1. Vectorized distance matrix: coast points → all vents
+_wc_lons = _wc_gdf.geometry.x.values.astype(np.float64)
+_wc_lats = _wc_gdf.geometry.y.values.astype(np.float64)
+_v_lons = gdf_vents.geometry.x.values.astype(np.float64)
+_v_lats = gdf_vents.geometry.y.values.astype(np.float64)
+
+_wc_dist_mat = haversine_matrix(_wc_lons, _wc_lats, _v_lons, _v_lats)
+_wc_best_idx = _wc_dist_mat.argmin(axis=1)
+_wc_best_dist = _wc_dist_mat[np.arange(len(_wc_dist_mat)), _wc_best_idx]
+
+_wc_gdf["best_vent_idx"]     = _wc_best_idx
+_wc_gdf["best_vent_name"]    = gdf_vents["name_id"].values[_wc_best_idx]
+_wc_gdf["best_vent_dist_km"] = _wc_best_dist
+
+# e2. Wholesale price — pre-build country→price lookup from pairs_df
+# For non-zoned, non-US countries: one price per country
+_country_ws_12b = (
+    _valid_pairs_12b[_valid_pairs_12b["wholesale_MWh"].notna()]
+    .groupby("country_name")["wholesale_MWh"].first().to_dict()
+)
+
+# US BA assignment for US points
+_wc_us = _wc_gdf["country_name"].str.contains("United States", na=False)
+_wc_gdf["wholesale_MWh"] = np.nan
+_wc_gdf["ba_code_12b"] = ""
+
+if _wc_us.any():
+    _us_pts = _wc_gdf[_wc_us].copy()
+    _us_ba = gpd.sjoin(
+        _us_pts[["geometry"]], ba_gdf[["BA_Abbrev", "geometry"]],
+        how="left", predicate="within"
+    )
+    _us_ba = _us_ba[~_us_ba.index.duplicated(keep="first")]
+    # Fallback for misses
+    _no_ba_12b = _us_ba["BA_Abbrev"].isna()
+    if _no_ba_12b.any():
+        _ba_tree_12b = STRtree(ba_gdf.geometry.values)
+        for _idx in _us_ba[_no_ba_12b].index:
+            _pt = _us_ba.loc[_idx, "geometry"]
+            _nearest_ba_i = _ba_tree_12b.nearest(_pt)
+            _us_ba.loc[_idx, "BA_Abbrev"] = ba_gdf.iloc[_nearest_ba_i]["BA_Abbrev"]
+    for _idx in _us_ba.index:
+        _ba = _us_ba.loc[_idx, "BA_Abbrev"]
+        _p, _s = get_wholesale_for_ba(_ba)
+        _wc_gdf.loc[_idx, "wholesale_MWh"] = _p
+        _wc_gdf.loc[_idx, "ba_code_12b"] = _ba
+
+# Non-US: use country lookup, with zone refinement for zoned countries
+for _idx in _wc_gdf[~_wc_us].index:
+    _cn = str(_wc_gdf.loc[_idx, "country_name"])
+    _cn_upper = _cn.upper()
+    _clat = _wc_gdf.loc[_idx, "geometry"].y
+    _clon = _wc_gdf.loc[_idx, "geometry"].x
+    _p = np.nan
+
+    # Try zone-level price for multi-zone countries
+    if _cn_upper in REGIONAL_ZONES:
+        _zcode, _zdict = assign_regional_zone(_cn_upper, _clat, _clon)
+        if _zdict:
+            _p = _zdict["wholesale_usd_mwh"]
+    # Fall back to country-level from pairs_df
+    if np.isnan(_p):
+        _p = _country_ws_12b.get(_cn, np.nan)
+    # Final fallback: full waterfall
+    if np.isnan(_p):
+        if _cn_upper in ember_ws.index:
+            _p = ember_ws.loc[_cn_upper, "wholesale_usd_mwh"]
+        elif _cn_upper in DIRECT_WHOLESALE:
+            _p = DIRECT_WHOLESALE[_cn_upper][0]
+    _wc_gdf.loc[_idx, "wholesale_MWh"] = _p
+
+# e3. Plant size — pre-compute per country (US: per BA)
+_country_size_12b = {}
+for _cn in _wc_gdf["country_name"].unique():
+    _is_us = "United States" in str(_cn)
+    if not _is_us:
+        _cn_upper = str(_cn).upper()
+        # Try to find best zone for demand (use country-level as simpler default)
+        _dmw = get_grid_demand_mw("", _cn, False, ba_demand_map)
+        _country_size_12b[_cn] = select_plant_size(_dmw)
+
+_wc_gdf["plant_size"] = ""
+# Non-US: country-level sizing
+for _cn, _sz in _country_size_12b.items():
+    _mask = _wc_gdf["country_name"] == _cn
+    _wc_gdf.loc[_mask, "plant_size"] = _sz
+
+# US: BA-level sizing
+if _wc_us.any():
+    for _idx in _wc_gdf[_wc_us].index:
+        _ba = _wc_gdf.loc[_idx, "ba_code_12b"]
+        _dmw = get_grid_demand_mw(_ba, "United States of America", True, ba_demand_map)
+        _wc_gdf.loc[_idx, "plant_size"] = select_plant_size(_dmw)
+
+# e4. Compute LCOE for each coastal point
+_wc_lcoes = []
+for _idx in _wc_gdf.index:
+    _d = _wc_gdf.loc[_idx, "best_vent_dist_km"]
+    _sz = _wc_gdf.loc[_idx, "plant_size"]
+    if _d <= 0 or np.isnan(_d) or _d > MAX_CABLE_DISTANCE_KM or not _sz:
+        _wc_lcoes.append(np.inf)
+        continue
+    _lcoe, _loss, _net, _gross = compute_lcoe_and_cable_loss(_d, _sz)
+    _wc_lcoes.append(_lcoe)
+
+_wc_gdf["lcoe_MWh"] = _wc_lcoes
+_wc_gdf["cost_advantage"] = _wc_gdf["wholesale_MWh"] - _wc_gdf["lcoe_MWh"]
+
+# e5. Filter to finite LCOE
+_wc_valid = _wc_gdf[np.isfinite(_wc_gdf["lcoe_MWh"])].copy()
+print(f"  Coastline points with valid LCOE: {len(_wc_valid)} "
+      f"(range ${_wc_valid['lcoe_MWh'].min():.0f}–${_wc_valid['lcoe_MWh'].max():.0f}/MWh)")
+print(f"  Points ≤ $200/MWh: {(_wc_valid['lcoe_MWh'] <= 200).sum()}")
+
+# ── 12b-f. Select 10-20 major coastal cities ───────────────────────────────
+CANDIDATE_COASTAL_CITIES = [
+    # East Asia
+    ("Tokyo",          35.68,  139.69, "Japan"),
+    ("Shanghai",       31.23,  121.47, "China"),
+    ("Seoul",          37.57,  126.98, "South Korea"),
+    ("Taipei",         25.03,  121.57, "Taiwan"),
+    ("Fukuoka",        33.59,  130.40, "Japan"),
+    ("Hong Kong",      22.32,  114.17, "China"),
+    ("Busan",          35.18,  129.08, "South Korea"),
+    # Southeast Asia / Oceania
+    ("Manila",         14.60,  120.98, "Philippines"),
+    ("Auckland",     -36.85,   174.76, "New Zealand"),
+    # Europe
+    ("Reykjavik",      64.15,  -21.94, "Iceland"),
+    ("Athens",         37.98,   23.73, "Greece"),
+    ("Istanbul",       41.01,   28.98, "Turkey"),
+    # Americas — Seattle, SF, Honolulu for US
+    ("San Francisco",  37.77, -122.42, "United States of America"),
+    ("Seattle",        47.61, -122.33, "United States of America"),
+    ("Honolulu",       21.31, -157.86, "United States of America"),
+    ("Vancouver",      49.28, -123.12, "Canada"),
+    # Additional strategic
+    ("Christchurch",  -43.53,  172.64, "New Zealand"),
+]
+
+# For each candidate, find nearest valid coastline point
+_wc_valid_lons = _wc_valid.geometry.x.values.astype(np.float64)
+_wc_valid_lats = _wc_valid.geometry.y.values.astype(np.float64)
+
+_city_results = []
+_seen_cities = set()
+for _cname, _clat, _clon, _ccountry in CANDIDATE_COASTAL_CITIES:
+    if _cname in _seen_cities:
+        continue
+    _seen_cities.add(_cname)
+    if len(_wc_valid_lons) == 0:
+        continue
+    _d = haversine_matrix(
+        np.array([_clon]), np.array([_clat]),
+        _wc_valid_lons, _wc_valid_lats
+    )[0]
+    _near_i = _d.argmin()
+    _near_dist = _d[_near_i]
+    if _near_dist > 250:
+        continue
+    _city_lcoe = _wc_valid.iloc[_near_i]["lcoe_MWh"]
+    _city_ws = _wc_valid.iloc[_near_i].get("wholesale_MWh", np.nan)
+    _city_results.append({
+        "city": _cname, "lat": _clat, "lon": _clon,
+        "country": _ccountry,
+        "lcoe": _city_lcoe,
+        "wholesale": _city_ws if pd.notna(_city_ws) else np.nan,
+        "coast_dist_km": _near_dist,
+    })
+
+_city_df = pd.DataFrame(_city_results)
+if len(_city_df):
+    _must_keep = {"Seattle", "San Francisco", "Honolulu"}
+    _kept = _city_df[_city_df["city"].isin(_must_keep)]
+    _rest = _city_df[
+        (~_city_df["city"].isin(_must_keep)) & (_city_df["lcoe"] <= 200)
+    ]
+    _rest = _rest.sort_values("lcoe")
+    _n_remaining = max(0, 17 - len(_kept))
+    _selected_cities = pd.concat([_kept, _rest.head(_n_remaining)]).reset_index(drop=True)
+    _selected_cities = _selected_cities.drop_duplicates(subset="city", keep="first")
+else:
+    _selected_cities = pd.DataFrame(columns=["city", "lat", "lon", "country",
+                                              "lcoe", "wholesale"])
+
+print(f"  Selected {len(_selected_cities)} coastal cities:")
+for _, _c in _selected_cities.iterrows():
+    print(f"    {_c['city']:20s}  LCOE ${_c['lcoe']:.0f}  WS ${_c['wholesale']:.0f}" if pd.notna(_c['wholesale'])
+          else f"    {_c['city']:20s}  LCOE ${_c['lcoe']:.0f}  WS —")
+
+# ── 12b-g. Render the map ──────────────────────────────────────────────────
+print("  Rendering coastline LCOE map (v2 — modern)...")
+
+# ── 12b-g0. Load tectonic plate boundaries (PB2002) ──────────────────────
+print("  Loading tectonic plate boundaries (PB2002)...")
+from matplotlib.collections import LineCollection as _LC12b
+_pb2002_url = ("https://raw.githubusercontent.com/fraxen/tectonicplates/"
+               "master/GeoJSON/PB2002_boundaries.json")
+try:
+    _plates_gdf = gpd.read_file(_pb2002_url)
+    print(f"  Loaded {len(_plates_gdf)} plate boundary segments")
+except Exception as _pe:
+    print(f"  WARNING: Could not load plate boundaries: {_pe}")
+    _plates_gdf = gpd.GeoDataFrame()
+
+# ── 12b-g1. Set up figure with modern styling ────────────────────────────
+_BG      = "#060B1A"   # deeper navy-black
+_LAND    = "#111827"    # dark charcoal for land
+_BORDER  = "#1E293B"   # subtle country borders
+_OCEAN   = "#0B1120"   # slightly lighter navy for ocean feel (via bg)
+_TEXT    = "#E2E8F0"
+_MUTED   = "#94A3B8"
+_ACCENT  = "#00F5FF"   # cyan accent
+_GRID    = "#0F172A"   # ultra-subtle graticule
+
+fig_cl = plt.figure(figsize=(32, 16))
+fig_cl.patch.set_facecolor(_BG)
+
+ax_cl = fig_cl.add_axes([0.03, 0.08, 0.94, 0.84])
+ax_cl.set_facecolor(_BG)
+
+# ── 12b-g2. Subtle graticule (lat/lon grid) ──────────────────────────────
+for _glat in range(-60, 80, 30):
+    ax_cl.axhline(_glat, color=_GRID, linewidth=0.3, alpha=0.5, zorder=0)
+for _glon in range(-180, 181, 60):
+    _glon_s = _shift_lon(_glon)
+    ax_cl.axvline(_glon_s, color=_GRID, linewidth=0.3, alpha=0.5, zorder=0)
+
+# ── 12b-g3. Base map — all countries in dark charcoal ─────────────────────
+_world_shifted.plot(ax=ax_cl, color=_LAND, edgecolor=_BORDER, linewidth=0.25,
+                    zorder=1)
+
+# ── 12b-g4. Tectonic plate boundaries ────────────────────────────────────
+if len(_plates_gdf):
+    _fault_segs = []
+    _fault_sub_segs = []   # subduction zones get different style
+    for _, _prow in _plates_gdf.iterrows():
+        _pgeom = _prow.geometry
+        if _pgeom is None or _pgeom.is_empty:
+            continue
+        _is_sub = str(_prow.get("Type", "")).lower() == "subduction"
+        _geom_list = list(_pgeom.geoms) if _pgeom.geom_type == "MultiLineString" else [_pgeom]
+        for _pline in _geom_list:
+            _coords = list(_pline.coords)
+            _shifted_coords = [(_shift_lon(x), y) for x, y in _coords]
+            # Split at wrapping discontinuities (jumps > 300°)
+            _sub_segs = []
+            _cur_seg = [_shifted_coords[0]]
+            for _k in range(1, len(_shifted_coords)):
+                if abs(_shifted_coords[_k][0] - _shifted_coords[_k-1][0]) > 300:
+                    if len(_cur_seg) >= 2:
+                        _sub_segs.append(_cur_seg)
+                    _cur_seg = [_shifted_coords[_k]]
+                else:
+                    _cur_seg.append(_shifted_coords[_k])
+            if len(_cur_seg) >= 2:
+                _sub_segs.append(_cur_seg)
+            if _is_sub:
+                _fault_sub_segs.extend(_sub_segs)
+            else:
+                _fault_segs.extend(_sub_segs)
+    # Divergent / transform boundaries — bold, clearly visible
+    if _fault_segs:
+        _lc_fault = _LC12b(_fault_segs, linewidths=0.9, colors="#DC2626",
+                           alpha=0.55, linestyle="solid", zorder=1.5)
+        ax_cl.add_collection(_lc_fault)
+    # Subduction boundaries — thicker, dashed
+    if _fault_sub_segs:
+        _lc_sub = _LC12b(_fault_sub_segs, linewidths=1.2, colors="#EF4444",
+                         alpha=0.6, linestyle=(0, (4, 3)), zorder=1.5)
+        ax_cl.add_collection(_lc_sub)
+    print(f"  Plotted {len(_fault_segs)} divergent/transform + "
+          f"{len(_fault_sub_segs)} subduction boundary segments")
+
+# ── 12b-g5. Coastline LCOE scatter with glow effect ─────────────────────
+_cl_lcoes_arr = _wc_valid["lcoe_MWh"].values
+_vmin_cl = np.nanpercentile(_cl_lcoes_arr, 2)
+_vmax_cl = np.nanpercentile(_cl_lcoes_arr, 95)
+if _vmax_cl - _vmin_cl < 10:
+    _vmax_cl = _vmin_cl + 10
+
+_cl_lons_shifted = _shift_lon_arr(_wc_valid.geometry.x.values)
+_cl_lats_plot = _wc_valid.geometry.y.values
+
+# LCOE colormap — orange (low/favorable) → blue (high/unfavorable)
+_lcoe_coast_cmap = LinearSegmentedColormap.from_list(
+    "lcoe_coast_v2",
+    ["#F97316", "#FDBA74", "#FDE68A", "#93C5FD", "#3B82F6"],
+    N=256
+)
+
+# Layer 1: large translucent glow halo
+ax_cl.scatter(
+    _cl_lons_shifted, _cl_lats_plot,
+    c=_cl_lcoes_arr, cmap=_lcoe_coast_cmap,
+    vmin=_vmin_cl, vmax=_vmax_cl,
+    s=50, edgecolor="none", alpha=0.15, zorder=2
+)
+# Layer 2: medium glow
+ax_cl.scatter(
+    _cl_lons_shifted, _cl_lats_plot,
+    c=_cl_lcoes_arr, cmap=_lcoe_coast_cmap,
+    vmin=_vmin_cl, vmax=_vmax_cl,
+    s=24, edgecolor="none", alpha=0.35, zorder=2.5
+)
+# Layer 3: crisp opaque core
+ax_cl.scatter(
+    _cl_lons_shifted, _cl_lats_plot,
+    c=_cl_lcoes_arr, cmap=_lcoe_coast_cmap,
+    vmin=_vmin_cl, vmax=_vmax_cl,
+    s=8, edgecolor="none", alpha=0.95, zorder=3
+)
+
+# ── 12b-g6. City markers and labels (modern pill style) ──────────────────
+if len(_selected_cities):
+    _city_xs = _shift_lon_arr(np.array(_selected_cities["lon"].values, dtype=float))
+    _city_ys = np.array(_selected_cities["lat"].values, dtype=float)
+
+    # City dot: outer glow + inner bright
+    ax_cl.scatter(_city_xs, _city_ys, s=100, c=_ACCENT, edgecolor="none",
+                  alpha=0.15, zorder=5)
+    ax_cl.scatter(_city_xs, _city_ys, s=28, c="#FFFFFF", edgecolor=_ACCENT,
+                  linewidth=0.8, zorder=6, alpha=0.95)
+
+    # Label offsets — hand-tuned to avoid overlaps on Pacific-centered map
+    _LABEL_OFFSETS = {
+        "Tokyo":          ( 5.0,  3.0),
+        "Shanghai":       ( 5.0, -4.0),
+        "Seoul":          ( 4.5,  3.5),
+        "Taipei":         ( 5.0, -3.5),
+        "Fukuoka":        (-7.0, -2.5),
+        "Hong Kong":      (-8.0, -2.5),
+        "Busan":          ( 5.0, -2.0),
+        "Manila":         ( 5.0, -3.5),
+        "Auckland":       ( 4.0,  3.5),
+        "Reykjavik":      ( 5.0,  3.0),
+        "Athens":         ( 4.0,  3.5),
+        "Istanbul":       ( 5.0,  3.5),
+        "San Francisco":  (-10.0, -3.0),
+        "Seattle":        (-8.0,  4.0),
+        "Honolulu":       ( 5.0, -3.5),
+        "Vancouver":      ( 5.0,  3.5),
+        "Christchurch":   ( 4.5, -3.5),
+    }
+
+    for _, _cd in _selected_cities.iterrows():
+        _cx = float(_shift_lon(_cd["lon"]))
+        _cy = float(_cd["lat"])
+        _dx, _dy = _LABEL_OFFSETS.get(_cd["city"], (5.0, 3.5))
+        _lx = _cx + _dx
+        _ly = _cy + _dy
+
+        # Connector line from dot to label
+        ax_cl.plot([_cx, _lx], [_cy, _ly], color=_ACCENT, linewidth=0.4,
+                   alpha=0.5, zorder=5, solid_capstyle="round")
+
+        # City name
+        _ws_str = f"${_cd['wholesale']:.0f}" if pd.notna(_cd['wholesale']) else "—"
+        _lcoe_str = f"${_cd['lcoe']:.0f}/MWh"
+        _label_line = f"{_cd['city']}  ·  LCOE {_lcoe_str}"
+
+        ax_cl.text(
+            _lx, _ly, _cd["city"],
+            fontsize=6.0, color="#FFFFFF", fontweight="bold",
+            family="sans-serif", ha="left" if _dx > 0 else "right",
+            va="bottom", zorder=8,
+            path_effects=[
+                matplotlib.patheffects.withStroke(linewidth=2.5, foreground=_BG)
+            ]
+        )
+        # LCOE value below city name
+        ax_cl.text(
+            _lx, _ly - 2.2, f"LCOE {_lcoe_str}",
+            fontsize=5.0, color=_ACCENT, fontweight="normal",
+            family="sans-serif", ha="left" if _dx > 0 else "right",
+            va="top", zorder=8, alpha=0.9,
+            path_effects=[
+                matplotlib.patheffects.withStroke(linewidth=2.0, foreground=_BG)
+            ]
+        )
+
+# ── 12b-g7. Map bounds, spines, title ────────────────────────────────────
+ax_cl.set_xlim(-185, 185)
+ax_cl.set_ylim(-72, 78)
+ax_cl.set_xticks([])
+ax_cl.set_yticks([])
+for _sp in ax_cl.spines.values():
+    _sp.set_visible(False)
+
+# Title — clean sans-serif
+ax_cl.text(
+    0.5, 1.04, "GLOBAL COASTLINE LCOE",
+    transform=ax_cl.transAxes,
+    fontsize=22, fontweight="bold", color=_TEXT,
+    family="sans-serif", ha="center", va="bottom",
+    path_effects=[matplotlib.patheffects.withStroke(linewidth=3, foreground=_BG)]
+)
+ax_cl.text(
+    0.5, 1.005, "Offshore Geothermal Energy  ·  Endurance Energy",
+    transform=ax_cl.transAxes,
+    fontsize=10, fontweight="normal", color=_MUTED,
+    family="sans-serif", ha="center", va="bottom"
+)
+
+# ── 12b-g8. Colorbar (modern horizontal, rounded) ────────────────────────
+_ax_cbar_cl = fig_cl.add_axes([0.30, 0.035, 0.40, 0.012])
+_sm_cl = plt.cm.ScalarMappable(
+    cmap=_lcoe_coast_cmap, norm=plt.Normalize(vmin=_vmin_cl, vmax=_vmax_cl))
+_sm_cl.set_array([])
+_cb_cl = fig_cl.colorbar(_sm_cl, cax=_ax_cbar_cl, orientation="horizontal")
+_cb_cl.ax.tick_params(colors=_MUTED, labelsize=8, length=3, width=0.5)
+_cb_cl.outline.set_edgecolor("#334155")
+_cb_cl.outline.set_linewidth(0.5)
+_cb_cl.set_label("Coastline LCOE ($/MWh)",
+                 color=_TEXT, fontsize=9.5, fontweight="600",
+                 family="sans-serif", labelpad=4)
+
+# ── 12b-g9. Legend for fault lines ────────────────────────────────────────
+from matplotlib.lines import Line2D as _Line2D
+_legend_handles = [
+    _Line2D([0], [0], color="#DC2626", linewidth=1.2, alpha=0.7,
+            label="Tectonic plate boundary"),
+    _Line2D([0], [0], color="#EF4444", linewidth=1.5, alpha=0.7,
+            linestyle=(0, (4, 3)), label="Subduction zone"),
+]
+_leg = ax_cl.legend(
+    handles=_legend_handles, loc="lower left",
+    fontsize=7, frameon=True, fancybox=True,
+    facecolor=_BG, edgecolor="#334155",
+    labelcolor=_MUTED, framealpha=0.9,
+    borderpad=0.6, handlelength=2.5
+)
+
+# ── 12b-g10. Summary stats (bottom-right, minimal) ───────────────────────
+_n_cl_pts = len(_wc_valid)
+_n_cl_countries = _wc_valid["country_name"].nunique()
+_cl_summary = (
+    f"{_n_cl_pts:,} points  ·  {_n_cl_countries} countries  ·  "
+    f"${_wc_valid['lcoe_MWh'].min():.0f}–"
+    f"${_wc_valid['lcoe_MWh'].max():.0f}/MWh  ·  "
+    f"100 km sampling"
+)
+ax_cl.text(0.99, 0.005, _cl_summary, transform=ax_cl.transAxes,
+           fontsize=6.5, color="#64748B", family="sans-serif",
+           ha="right", va="bottom", alpha=0.8)
+
+# ── 12b-h. Save outputs ────────────────────────────────────────────────────
+_cl_map_path = OUTPUT_DIR / "world_coastline_lcoe_heatmap.png"
+fig_cl.savefig(_cl_map_path, dpi=180, bbox_inches="tight",
+               facecolor=fig_cl.get_facecolor())
+plt.close()
+print(f"  Saved → {_cl_map_path}")
+
+# Save coastline data as CSV
+_wc_export = _wc_valid.drop(columns=["geometry", "index_right", "lon_s", "lat_s"],
+                            errors="ignore").copy()
+_wc_export["lon"] = _wc_valid.geometry.x
+_wc_export["lat"] = _wc_valid.geometry.y
+_wc_export.to_csv(OUTPUT_DIR / "world_coastline_lcoe_points.csv", index=False)
+print(f"  Saved → {OUTPUT_DIR / 'world_coastline_lcoe_points.csv'}")
+
+###############################################################################
+# SECTION 12c: COUNTRY SUMMARY TABLE — WS Price, Best LCOE, Margin, Source
+###############################################################################
+print("\n" + "=" * 80)
+print("SECTION 12c: COUNTRY WHOLESALE / LCOE / MARGIN SUMMARY TABLE")
+print("=" * 80)
+
+# Build from pairs_df — one row per country showing best economics
+_valid_pairs_12c = pairs_df[
+    pairs_df["lcoe_MWh"].notna() & np.isfinite(pairs_df["lcoe_MWh"])
+].copy()
+
+# For each country, compute: avg WS price, best (min) LCOE, best margin,
+# and the WS price methodology used.
+_country_groups = _valid_pairs_12c.groupby("country_name")
+
+_country_rows = []
+for _cn, _grp in _country_groups:
+    # Average wholesale price across all pairs for this country
+    _ws_vals = _grp["wholesale_MWh"].dropna()
+    _avg_ws = _ws_vals.mean() if len(_ws_vals) else np.nan
+
+    # Best (minimum) LCOE
+    _best_lcoe = _grp["lcoe_MWh"].min()
+
+    # Best margin (max cost_advantage = WS − LCOE)
+    _margins = _grp["cost_advantage"].dropna()
+    _best_margin = _margins.max() if len(_margins) else np.nan
+
+    # ── Demand (TWh) — zone-aware to avoid over-counting ─────────────
+    _cn_upper = str(_cn).upper()
+    _is_us = "United States" in str(_cn)
+    _demand_twh = 0.0
+    _demand_note = ""
+
+    if _is_us:
+        # US: sum baseload demand from distinct BAs in valid pairs
+        _us_bas = _grp["ba_code"].dropna().unique()
+        _ba_twh = 0.0
+        for _ba in _us_bas:
+            _bl_mwh = ba_demand_map.get(_ba)
+            if _bl_mwh is not None and not np.isnan(_bl_mwh):
+                _ba_twh += _bl_mwh / 1e6   # MWh → TWh (already baseload)
+        _demand_twh = _ba_twh
+        _demand_note = f"{len(_us_bas)} BAs"
+    elif _cn_upper in REGIONAL_ZONES:
+        # Zoned country: sum consumption_twh ONLY for zones present in pairs
+        _zone_codes_present = set(
+            _grp["zone_code"].dropna().unique()
+        )
+        _zone_twh = 0.0
+        _zone_names_used = []
+        for _zd in REGIONAL_ZONES[_cn_upper]:
+            if _zd["code"] in _zone_codes_present:
+                _zone_twh += _zd.get("consumption_twh", 0.0)
+                _zone_names_used.append(_zd["code"])
+        # Apply baseload factor to get baseload demand
+        _demand_twh = _zone_twh * BASELOAD_FACTOR
+        _demand_note = ", ".join(_zone_names_used) if _zone_names_used else ""
+    else:
+        # Non-zoned country: full national consumption × baseload factor
+        _total_twh = COUNTRY_CONSUMPTION_TWH.get(_cn_upper, 0)
+        _demand_twh = _total_twh * BASELOAD_FACTOR
+        _demand_note = "national"
+
+    # Convert to GW for display alongside TWh
+    _demand_gw = _demand_twh * 1e3 / 8760 if _demand_twh > 0 else 0.0
+
+    # WS source methodology — get the most common source for this country
+    _sources = _grp["wholesale_source"].dropna()
+    if len(_sources):
+        _src_raw = _sources.mode().iloc[0] if len(_sources.mode()) else _sources.iloc[0]
+        # Clean up the source string for display
+        _src_display = str(_src_raw)
+        # Simplify long source strings while keeping methodology clear
+        if _src_display.startswith("regional ("):
+            _methodology = "Regional Zone"
+            _detail = _src_display[10:].rstrip(")")
+        elif _src_display.startswith("direct ("):
+            _methodology = "Direct Research"
+            _detail = _src_display[8:].rstrip(")")
+        elif _src_display == "ember":
+            _methodology = "EMBER Exchange"
+            _detail = "EU day-ahead auction price"
+        elif _src_display == "google_ws":
+            _methodology = "Google WS Estimate"
+            _detail = "WholesaleEstimates.csv grid-class ratio"
+        elif _src_display.startswith("globpetro"):
+            _methodology = "GlobalPetro Retail"
+            _detail = f"Retail price × {_src_display.split('×')[-1] if '×' in _src_display else '0.45'}"
+        elif "861-retail" in _src_display:
+            _methodology = "EIA-861 Retail"
+            _detail = _src_display
+        elif _src_display and _src_display != "None":
+            # US BA hub names
+            _methodology = "ICE Hub VWAP"
+            _detail = _src_display
+        else:
+            _methodology = "—"
+            _detail = "—"
+    else:
+        _methodology = "—"
+        _detail = "—"
+
+    # Number of vents that can reach this country
+    _n_vents = _grp["vent_idx"].nunique()
+
+    _country_rows.append({
+        "Country": _cn,
+        "Demand (TWh)": round(_demand_twh, 1) if _demand_twh > 0 else None,
+        "Demand (GW)": round(_demand_gw, 1) if _demand_gw > 0 else None,
+        "Demand Scope": _demand_note,
+        "Avg WS ($/MWh)": round(_avg_ws, 1) if pd.notna(_avg_ws) else None,
+        "Best LCOE ($/MWh)": round(_best_lcoe, 1),
+        "Best Margin ($/MWh)": round(_best_margin, 1) if pd.notna(_best_margin) else None,
+        "Margin %": round(_best_margin / _avg_ws * 100, 0) if pd.notna(_best_margin) and pd.notna(_avg_ws) and _avg_ws > 0 else None,
+        "# Vents": _n_vents,
+        "WS Methodology": _methodology,
+        "WS Source Detail": _detail,
+    })
+
+_country_table = pd.DataFrame(_country_rows)
+_country_table = _country_table.sort_values("Best LCOE ($/MWh)").reset_index(drop=True)
+
+# Print formatted table
+print(f"\n  {'Country':<28s} {'Demand':>9s} {'Avg GW':>7s} {'Avg WS':>8s} {'LCOE':>8s} "
+      f"{'Margin':>8s} {'Margin%':>8s} {'Vents':>5s}  {'Demand Scope':<28s} {'WS Methodology'}")
+print("  " + "─" * 155)
+for _, _r in _country_table.iterrows():
+    _dem_s = f"{_r['Demand (TWh)']:.0f}" if pd.notna(_r["Demand (TWh)"]) else "—"
+    _gw_s = f"{_r['Demand (GW)']:.0f}" if pd.notna(_r["Demand (GW)"]) else "—"
+    _ws_s = f"${_r['Avg WS ($/MWh)']:.0f}" if pd.notna(_r["Avg WS ($/MWh)"]) else "—"
+    _lcoe_s = f"${_r['Best LCOE ($/MWh)']:.0f}"
+    _mg_s = f"${_r['Best Margin ($/MWh)']:.0f}" if pd.notna(_r["Best Margin ($/MWh)"]) else "—"
+    _pct_s = f"{_r['Margin %']:.0f}%" if pd.notna(_r["Margin %"]) else "—"
+    print(f"  {_r['Country']:<28s} {_dem_s:>9s} {_gw_s:>7s} {_ws_s:>8s} {_lcoe_s:>8s} "
+          f"{_mg_s:>8s} {_pct_s:>8s} {_r['# Vents']:>5d}  {_r['Demand Scope']:<28s} "
+          f"{_r['WS Methodology']}: {_r['WS Source Detail']}")
+
+# Save to CSV
+_country_table_path = OUTPUT_DIR / "country_ws_lcoe_margin_summary.csv"
+_country_table.to_csv(_country_table_path, index=False)
+print(f"\n  Saved → {_country_table_path}")
+
+# Also render as a styled figure (PNG table)
+print("  Rendering country summary table image...")
+_n_rows = len(_country_table)
+_fig_h = max(8, 0.32 * _n_rows + 2.5)
+fig_tbl, ax_tbl = plt.subplots(figsize=(28, _fig_h))
+fig_tbl.patch.set_facecolor("#060B1A")
+ax_tbl.set_facecolor("#060B1A")
+ax_tbl.axis("off")
+
+# Table columns for the image (subset for readability)
+_tbl_cols = ["Country", "Demand (TWh)", "Demand (GW)", "Demand Scope",
+             "Avg WS ($/MWh)", "Best LCOE ($/MWh)",
+             "Best Margin ($/MWh)", "# Vents", "WS Methodology", "WS Source Detail"]
+_tbl_data = _country_table[_tbl_cols].copy()
+# Format numeric columns
+_tbl_data["Demand (TWh)"] = _tbl_data["Demand (TWh)"].apply(
+    lambda x: f"{x:,.0f}" if pd.notna(x) else "—")
+_tbl_data["Demand (GW)"] = _tbl_data["Demand (GW)"].apply(
+    lambda x: f"{x:,.0f}" if pd.notna(x) else "—")
+_tbl_data["Avg WS ($/MWh)"] = _tbl_data["Avg WS ($/MWh)"].apply(
+    lambda x: f"${x:.0f}" if pd.notna(x) else "—")
+_tbl_data["Best LCOE ($/MWh)"] = _tbl_data["Best LCOE ($/MWh)"].apply(
+    lambda x: f"${x:.0f}" if pd.notna(x) else "—")
+_tbl_data["Best Margin ($/MWh)"] = _tbl_data["Best Margin ($/MWh)"].apply(
+    lambda x: f"${x:.0f}" if pd.notna(x) else "—")
+_tbl_data["# Vents"] = _tbl_data["# Vents"].astype(str)
+
+# Rename for cleaner headers
+_tbl_data.columns = ["Country", "Demand\n(TWh)", "Demand\n(GW)", "Demand\nScope",
+                      "Avg WS\n($/MWh)", "Best LCOE\n($/MWh)",
+                      "Best Margin\n($/MWh)", "Reachable\nVents",
+                      "WS Price\nMethodology", "Source Detail"]
+
+_tbl = ax_tbl.table(
+    cellText=_tbl_data.values,
+    colLabels=_tbl_data.columns,
+    cellLoc="center",
+    loc="center",
+)
+_tbl.auto_set_font_size(False)
+_tbl.set_fontsize(7.5)
+_tbl.scale(1.0, 1.45)
+
+# Style the table
+# Column indices: 0=Country, 1=Demand TWh, 2=Demand GW, 3=Demand Scope,
+#   4=Avg WS, 5=Best LCOE, 6=Best Margin, 7=Vents, 8=Methodology, 9=Source Detail
+for (_row, _col), _cell in _tbl.get_celld().items():
+    _cell.set_edgecolor("#1E293B")
+    _cell.set_linewidth(0.5)
+    if _row == 0:
+        # Header row
+        _cell.set_facecolor("#1E293B")
+        _cell.set_text_props(color="#E2E8F0", fontweight="bold",
+                             fontfamily="sans-serif", fontsize=7.5)
+        _cell.set_height(0.06)
+    else:
+        # Data rows — alternate shading
+        _cell.set_facecolor("#0F172A" if _row % 2 == 0 else "#111827")
+        _cell.set_text_props(color="#CBD5E1", fontfamily="sans-serif",
+                             fontsize=7)
+        # Color-code the margin column (col 6)
+        if _col == 6:
+            _val_str = str(_tbl_data.iloc[_row - 1, 6])
+            if _val_str != "—":
+                _val = float(_val_str.replace("$", ""))
+                if _val > 0:
+                    _cell.set_text_props(color="#34D399")  # green for positive
+                else:
+                    _cell.set_text_props(color="#F87171")  # red for negative
+        # Left-align country name, demand scope, and source detail
+        if _col in (0, 3, 8, 9):
+            _cell.set_text_props(ha="left")
+            _cell._loc = "left"
+    # Column widths
+    if _col == 9:        # Source Detail — widest
+        _cell.set_width(0.22)
+    elif _col == 8:      # Methodology
+        _cell.set_width(0.10)
+    elif _col == 0:      # Country
+        _cell.set_width(0.12)
+    elif _col == 3:      # Demand Scope
+        _cell.set_width(0.12)
+    elif _col in (1, 2): # Demand TWh / GW
+        _cell.set_width(0.055)
+    elif _col == 7:      # Vents
+        _cell.set_width(0.05)
+
+# Title
+ax_tbl.set_title(
+    "COUNTRY SUMMARY — Wholesale Price, LCOE & Margin by Country",
+    fontsize=14, fontweight="bold", color="#E2E8F0",
+    family="sans-serif", pad=20, y=1.0
+)
+# Subtitle
+ax_tbl.text(0.5, 1.0, "Sorted by Best LCOE  ·  Endurance Energy",
+            transform=ax_tbl.transAxes, fontsize=9, color="#94A3B8",
+            family="sans-serif", ha="center", va="top")
+
+_tbl_path = OUTPUT_DIR / "country_ws_lcoe_margin_table.png"
+fig_tbl.savefig(_tbl_path, dpi=180, bbox_inches="tight",
+                facecolor=fig_tbl.get_facecolor(), pad_inches=0.3)
+plt.close()
+print(f"  Saved → {_tbl_path}")
 
 ###############################################################################
 # SECTION 13: INTERACTIVE 3D GLOBE (Plotly)
@@ -2536,22 +3211,9 @@ import plotly.graph_objects as go
 # ── 13a. Prepare vent data for globe ──────────────────────────────────────────
 _globe_vents = gdf_vents[gdf_vents["lcoe_MWh"].notna()].copy()
 _globe_prof  = _globe_vents[_globe_vents["cost_advantage"] > 0].copy()
-_globe_unprof = _globe_vents[_globe_vents["cost_advantage"] <= 0].copy()
+_globe_unprof = _globe_vents[_globe_vents["cost_advantage"] <= 0].copy()  # kept for stats only
 
-# ── 13b. Prepare cable lines (vent → landing point for profitable pairs) ─────
-_globe_pairs = pairs_out[
-    (pairs_out["cost_advantage"] > 0) &
-    (pairs_out["landing_lat"].notna()) &
-    (pairs_out["is_best"] == True)
-].copy()
-
-# Build line segments: each cable is vent→landing, separated by None for plotly
-_cable_lons, _cable_lats = [], []
-for _, pr in _globe_pairs.iterrows():
-    _cable_lons += [pr["longitude"], pr["landing_lon"], None]
-    _cable_lats += [pr["latitude"],  pr["landing_lat"],  None]
-
-# ── 13c. Country choropleth data (best LCOE per country) ─────────────────────
+# ── 13b. Country choropleth data (best LCOE per country) ─────────────────────
 _country_lcoe_df = pd.DataFrame([
     {"iso3": k, "best_lcoe": v}
     for k, v in _valid_pairs.groupby("country_iso3")["lcoe_MWh"].min().items()
@@ -2561,15 +3223,17 @@ _country_lcoe_df = pd.DataFrame([
 # ── 13d. Build the globe figure ──────────────────────────────────────────────
 fig_globe = go.Figure()
 
-# Country choropleth (LCOE heatmap)
+# Country choropleth — dim base fill (matches 2D map's alpha=0.15 base layer)
+_globe_colorscale = [[i / 50, to_hex(lcoe_cmap_c(i / 50))] for i in range(51)]
 if len(_country_lcoe_df):
     fig_globe.add_trace(go.Choropleth(
         locations=_country_lcoe_df["iso3"],
         z=_country_lcoe_df["best_lcoe"],
-        colorscale=[[i / 50, to_hex(lcoe_cmap_c(i / 50))] for i in range(51)],
+        colorscale=_globe_colorscale,
         zmin=35, zmax=200,
         marker_line_color="#1E293B",
         marker_line_width=0.5,
+        marker_opacity=0.15,
         colorbar=dict(
             title=dict(text="Best LCOE<br>$/MWh", font=dict(color="#E2E8F0", size=12)),
             tickfont=dict(color="#E2E8F0", size=10),
@@ -2582,83 +3246,80 @@ if len(_country_lcoe_df):
         text=_country_lcoe_df["iso3"],
     ))
 
-# Cable lines (vent → landing)
-fig_globe.add_trace(go.Scattergeo(
-    lon=_cable_lons, lat=_cable_lats,
-    mode="lines",
-    line=dict(width=1.2, color="#00F5FF"),
-    opacity=0.4,
-    hoverinfo="skip",
-    showlegend=False,
-))
+# Coverage gradient overlay — reuse the grid from Section 12c2
+# Recover original (un-shifted) lon/lat using the idx column
+if len(_inside):
+    _globe_grid_lons = _flat_lon[_inside["idx"].values]
+    _globe_grid_lats = _flat_lat[_inside["idx"].values]
+    _globe_grid_lcoe = _inside["best_lcoe"].values
+    _globe_grid_intensity = _inside["intensity"].values
 
-# Unprofitable vents (dim markers)
-if len(_globe_unprof):
-    fig_globe.add_trace(go.Scattergeo(
-        lon=_globe_unprof["longitude"],
-        lat=_globe_unprof["latitude"],
-        mode="markers",
-        marker=dict(size=4, color="#64748B", opacity=0.5),
-        name="Unprofitable vents",
-        hovertemplate=(
-            "<b>%{text}</b><br>"
-            "LCOE: $%{customdata[0]:.1f}/MWh<br>"
-            "Temp: %{customdata[1]:.0f}°C<br>"
-            "Cable: %{customdata[2]:.0f} km<br>"
-            "Loss: %{customdata[3]:.1f}%<br>"
-            "Market: %{customdata[4]}<br>"
-            "<extra>Unprofitable</extra>"
-        ),
-        text=_globe_unprof["name_id"],
-        customdata=_globe_unprof[["lcoe_MWh", "maximum_temperature",
-                                   "cable_distance_km", "cable_loss_pct",
-                                   "nearest_country"]].values,
-    ))
-
-# Profitable vents (bright markers, sized by net power)
-if len(_globe_prof):
-    _sizes = _globe_prof["net_power_mw"].clip(10, 1000)
-    _size_scaled = 5 + (_sizes / _sizes.max()) * 15
-
-    # Color by LCOE — orange=low, blue=high (matching the static map)
-    _lcoe_vals = _globe_prof["lcoe_MWh"].values
-    _lcoe_norm = np.clip((_lcoe_vals - 35) / (200 - 35), 0, 1)
+    # Convert LCOE → rgba() strings with opacity modulated by distance intensity
+    _g_norm = np.clip((_globe_grid_lcoe - 35) / (200 - 35), 0, 1)
+    _g_rgba = lcoe_cmap_c(_g_norm)  # Nx4 array, values 0-1
+    _g_opacity = np.clip(_globe_grid_intensity * 0.85 + 0.05, 0.05, 0.90)
+    _g_colors = [
+        f"rgba({int(r*255)},{int(g*255)},{int(b*255)},{a:.2f})"
+        for (r, g, b, _), a in zip(_g_rgba, _g_opacity)
+    ]
 
     fig_globe.add_trace(go.Scattergeo(
-        lon=_globe_prof["longitude"],
-        lat=_globe_prof["latitude"],
+        lon=_globe_grid_lons,
+        lat=_globe_grid_lats,
         mode="markers",
         marker=dict(
-            size=_size_scaled,
-            color=_globe_prof["lcoe_MWh"],
-            colorscale=[
-                [0.0, "#F97316"],
-                [0.25, "#FDBA74"],
-                [0.5,  "#FDE68A"],
-                [0.75, "#93C5FD"],
-                [1.0,  "#3B82F6"],
-            ],
-            cmin=35, cmax=200,
-            line=dict(width=0.8, color="white"),
-            opacity=0.9,
-            showscale=False,
+            size=4,
+            color=_g_colors,
+            line=dict(width=0),
         ),
-        name="Profitable vents",
-        hovertemplate=(
-            "<b>%{text}</b><br>"
-            "LCOE: $%{customdata[0]:.1f}/MWh  |  WS: $%{customdata[1]:.0f}/MWh<br>"
-            "Advantage: $%{customdata[2]:.1f}/MWh<br>"
-            "Temp: %{customdata[3]:.0f}°C  |  Plant: %{customdata[4]}<br>"
-            "Cable: %{customdata[5]:.0f} km  |  Loss: %{customdata[6]:.1f}%<br>"
-            "Net: %{customdata[7]:.0f} MW  |  Market: %{customdata[8]}<br>"
-            "<extra>Profitable</extra>"
-        ),
-        text=_globe_prof["name_id"],
-        customdata=_globe_prof[["lcoe_MWh", "wholesale_MWh", "cost_advantage",
-                                 "maximum_temperature", "plant_size",
-                                 "cable_distance_km", "cable_loss_pct",
-                                 "net_power_mw", "nearest_country"]].values,
+        hoverinfo="skip",
+        showlegend=False,
     ))
+    print(f"  Globe coverage grid: {len(_globe_grid_lons)} points")
+
+# Major cities served — markers with text labels
+if _city_labels_data:
+    _gc_lons = [c["lon"] for c in _city_labels_data]
+    _gc_lats = [c["lat"] for c in _city_labels_data]
+    # Simple labels (zoomed-out default) vs detailed labels (shown on click-zoom)
+    _gc_labels_simple = [c["city"] for c in _city_labels_data]
+    _gc_labels_detail = [
+        f"{c['city']}<br>"
+        f"<b>WS</b> ${c['wholesale']:.2f}/MWh<br>"
+        f"<b>LCOE</b> ${c['lcoe']:.2f}/MWh<br>"
+        f"Rev ${c['rev_b']:.1f}B/yr | {c['demand_gw']:.0f} GW"
+        for c in _city_labels_data
+    ]
+
+    fig_globe.add_trace(go.Scattergeo(
+        lon=_gc_lons,
+        lat=_gc_lats,
+        mode="markers+text",
+        marker=dict(
+            size=8,
+            color="#00F5FF",
+            line=dict(width=1, color="white"),
+            opacity=0.9,
+        ),
+        text=_gc_labels_simple,
+        textposition="top center",
+        textfont=dict(color="#FFFFFF", size=9, family="monospace"),
+        name="Cities served",
+        hovertemplate=(
+            "<b>%{customdata[5]}</b><br>"
+            "<b>WS:</b> $%{customdata[2]:.2f}/MWh<br>"
+            "<b>LCOE:</b> $%{customdata[3]:.2f}/MWh<br>"
+            "Revenue: $%{customdata[0]:.1f}B/yr<br>"
+            "Demand: %{customdata[1]:.0f} GW<br>"
+            "Market: %{customdata[4]}<br>"
+            "<extra></extra>"
+        ),
+        customdata=[[c["rev_b"], c["demand_gw"], c["wholesale"], c["lcoe"],
+                     c["market_key"], c["city"]] for c in _city_labels_data],
+    ))
+
+    # City trace index (always the last trace added)
+    _city_trace_idx = len(fig_globe.data) - 1
 
 # ── 13e. Layout — dark theme, orthographic projection, Pacific-centered ──────
 fig_globe.update_layout(
@@ -2701,7 +3362,105 @@ fig_globe.update_layout(
     height=800,
 )
 
-# ── 13f. Save interactive HTML ────────────────────────────────────────────────
+# ── 13f. Build click-to-zoom post_script and save interactive HTML ────────────
+# JavaScript template — uses __PLACEHOLDER__ for Python values, {plot_id} for Plotly
+_post_script_template = """
+(function() {
+  var plotDiv = document.getElementById('{plot_id}');
+  var cityTraceIdx = __CITY_TRACE_IDX__;
+  var simpleLabels = __SIMPLE_LABELS__;
+  var detailLabels = __DETAIL_LABELS__;
+  var defaultLon = __DEFAULT_LON__;
+  var defaultLat = __DEFAULT_LAT__;
+  var defaultScale = 1.0;
+  var zoomScale = 3.5;
+  var isZoomed = false;
+  var isAnimating = false;
+
+  /* ── Reset Button ── */
+  plotDiv.style.position = 'relative';
+  var btnWrap = document.createElement('div');
+  btnWrap.style.cssText = 'position:absolute;top:70px;right:20px;z-index:1000;';
+  var resetBtn = document.createElement('button');
+  resetBtn.innerHTML = '&#x21BA; Reset View';
+  resetBtn.style.cssText = [
+    'display:none','padding:8px 16px','background:#141B2D','color:#00F5FF',
+    'border:1px solid #00F5FF','border-radius:4px','cursor:pointer',
+    'font-family:monospace','font-size:13px','transition:background 0.2s'
+  ].join(';');
+  resetBtn.onmouseenter = function(){ resetBtn.style.background='#1E293B'; };
+  resetBtn.onmouseleave = function(){ resetBtn.style.background='#141B2D'; };
+  btnWrap.appendChild(resetBtn);
+  plotDiv.appendChild(btnWrap);
+
+  /* ── Easing ── */
+  function ease(t){ return t<0.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2; }
+
+  /* ── Animate globe rotation + zoom ── */
+  function animateTo(toLon, toLat, toScale, cb) {
+    if (isAnimating) return;
+    isAnimating = true;
+    var geo = plotDiv.layout.geo;
+    var fromLon = geo.projection.rotation.lon;
+    var fromLat = geo.projection.rotation.lat;
+    var fromScale = geo.projection.scale || defaultScale;
+    var dLon = toLon - fromLon;
+    if (dLon > 180) dLon -= 360;
+    if (dLon < -180) dLon += 360;
+    var N = 60, f = 0;
+    (function step() {
+      f++;
+      var t = ease(f/N);
+      Plotly.relayout(plotDiv, {
+        'geo.projection.rotation.lon': fromLon + dLon*t,
+        'geo.projection.rotation.lat': fromLat + (toLat-fromLat)*t,
+        'geo.projection.scale': fromScale + (toScale-fromScale)*t
+      });
+      if (f < N) requestAnimationFrame(step);
+      else { isAnimating = false; if (cb) cb(); }
+    })();
+  }
+
+  /* ── Click → zoom to city ── */
+  plotDiv.on('plotly_click', function(ev) {
+    if (isAnimating) return;
+    var pt = ev.points[0];
+    if (pt.curveNumber !== cityTraceIdx) return;
+    animateTo(pt.lon, pt.lat, zoomScale, function() {
+      Plotly.restyle(plotDiv, {
+        'text': [detailLabels], 'marker.size': 12, 'textfont.size': 11
+      }, [cityTraceIdx]);
+      isZoomed = true;
+      resetBtn.style.display = 'block';
+    });
+  });
+
+  /* ── Reset button → zoom out ── */
+  resetBtn.addEventListener('click', function() {
+    if (isAnimating) return;
+    Plotly.restyle(plotDiv, {
+      'text': [simpleLabels], 'marker.size': 8, 'textfont.size': 9
+    }, [cityTraceIdx]);
+    animateTo(defaultLon, defaultLat, defaultScale, function() {
+      isZoomed = false;
+      resetBtn.style.display = 'none';
+    });
+  });
+})();
+"""
+
+if _city_labels_data:
+    _post_script_js = (_post_script_template
+        .replace('__CITY_TRACE_IDX__', str(_city_trace_idx))
+        .replace('__SIMPLE_LABELS__', json.dumps(_gc_labels_simple))
+        .replace('__DETAIL_LABELS__', json.dumps(_gc_labels_detail))
+        .replace('__DEFAULT_LON__', str(-150))
+        .replace('__DEFAULT_LAT__', str(15))
+    )
+    _post_scripts = [_post_script_js]
+else:
+    _post_scripts = []
+
 globe_path = OUTPUT_DIR / "world_lcoe_globe.html"
 fig_globe.write_html(
     str(globe_path),
@@ -2711,7 +3470,8 @@ fig_globe.write_html(
         "scrollZoom": True,
         "displayModeBar": True,
         "modeBarButtonsToRemove": ["select2d", "lasso2d"],
-    }
+    },
+    post_script=_post_scripts,
 )
 print(f"  Saved interactive globe → {globe_path}")
 
@@ -2726,7 +3486,7 @@ _GIF_WIDTH    = 800
 _GIF_HEIGHT   = 850          # slightly taller to accommodate title
 _START_LON    = -150         # start facing the Pacific
 
-# Temporarily simplify title for GIF and hide legend/colorbar for cleaner look
+# Temporarily simplify title for GIF; keep colorbar visible as LCOE legend
 fig_globe.update_layout(
     title=dict(
         text="<b>Global Hydrothermal Vent LCOE</b>",
@@ -2735,10 +3495,6 @@ fig_globe.update_layout(
     ),
     showlegend=False,
 )
-# Hide the choropleth colorbar for GIF
-for trace in fig_globe.data:
-    if hasattr(trace, "showscale"):
-        trace.showscale = False
 
 _frames = []
 for _fi in range(_GIF_FRAMES):
@@ -2746,7 +3502,7 @@ for _fi in range(_GIF_FRAMES):
     fig_globe.update_layout(
         geo_projection_rotation_lon=_lon,
         width=_GIF_WIDTH, height=_GIF_HEIGHT,
-        margin=dict(l=0, r=0, t=45, b=0),
+        margin=dict(l=0, r=60, t=45, b=0),
     )
     _png = fig_globe.to_image(format="png", width=_GIF_WIDTH, height=_GIF_HEIGHT)
     _frames.append(Image.open(io.BytesIO(_png)).convert("RGBA"))

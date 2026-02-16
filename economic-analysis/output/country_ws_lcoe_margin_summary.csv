@@ -1,0 +1,80 @@
+Country,Demand (TWh),Demand (GW),Demand Scope,Avg WS ($/MWh),Best LCOE ($/MWh),Best Margin ($/MWh),Margin %,# Vents,WS Methodology,WS Source Detail
+Japan,249.6,28.5,"JP-TKY, JP-KYU, JP-OKN",105.2,36.3,79.0,75.0,17,Regional Zone,OEPC regulated (isolated island
+Grenada,,,national,,36.4,,,1,—,—
+Greece,33.5,3.8,national,112.4,36.4,76.0,68.0,1,EMBER Exchange,EU day-ahead auction price
+Iceland,12.7,1.5,national,25.0,36.5,-11.5,-46.0,3,Direct Research,"Landsvirkjun — no public 2025 data, hydro/geothermal"
+Mexico,194.3,22.2,national,55.0,36.6,18.4,33.0,11,Direct Research,"CENACE MDA — no 2025 annual avg yet, est stable"
+St. Vin. and Gren.,,,national,,36.6,,,1,—,—
+New Zealand,28.1,3.2,national,85.0,36.6,48.4,57.0,10,Direct Research,"NZ EA 2025 — highly volatile, est ~NZD$140 avg"
+Tonga,,,national,,36.7,,,15,—,—
+N. Mariana Is.,,,national,,36.7,,,11,—,—
+Guam,,,national,,36.9,,,9,—,—
+Taiwan,184.2,21.0,national,91.0,36.9,54.1,59.0,11,Direct Research,Taipower avg generation cost 2025 ~NT$2.8/kWh
+Norway,87.1,9.9,national,48.6,36.9,11.6,24.0,4,EMBER Exchange,EU day-ahead auction price
+Cayman Is.,,,national,,37.0,,,2,—,—
+Saint Helena,,,national,,37.1,,,2,—,—
+Wallis and Futuna Is.,,,national,,37.2,,,10,—,—
+S. Geo. and the Is.,,,national,,37.5,,,2,—,—
+Canada,40.2,4.6,CA-BC,28.0,37.6,-9.6,-34.0,16,Regional Zone,BC Hydro ~CAD38/MWh
+Turkey,207.7,23.7,national,57.2,37.6,19.6,34.0,1,GlobalPetro Retail,Retail price × 0.55
+Saint Lucia,,,national,,37.7,,,1,—,—
+Portugal,33.5,3.8,national,73.6,37.7,35.9,49.0,5,EMBER Exchange,EU day-ahead auction price
+Venezuela,46.9,5.4,national,20.0,37.7,-17.7,-88.0,1,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+Samoa,,,national,,37.8,,,6,—,—
+Mauritius,,,national,90.0,38.2,51.8,58.0,3,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+Barbados,,,national,280.0,38.2,241.8,86.0,1,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+France,298.2,34.0,national,68.3,38.3,30.0,44.0,3,EMBER Exchange,EU day-ahead auction price
+United States of America,240.8,27.5,4 BAs,51.4,38.5,122.1,237.0,21,ICE Hub VWAP,Mid C Peak
+China,1474.0,168.3,CN-E,60.0,38.7,21.3,36.0,11,Regional Zone,NDRC East ~CNY0.43/kWh
+American Samoa,,,national,,38.8,,,6,—,—
+Dominica,,,national,,38.9,,,1,—,—
+Cuba,10.1,1.1,national,6.4,39.0,-32.6,-510.0,2,GlobalPetro Retail,Retail price × 0.40
+Bajo Nuevo Bank,,,national,,39.1,,,2,—,—
+South Korea,381.9,43.6,national,83.0,39.5,43.5,52.0,7,Direct Research,KEPCO SMP Q3 2025 KRW118/kWh
+Philippines,70.4,8.0,national,75.0,39.7,35.3,47.0,5,Direct Research,WESM Jan-Nov 2025 avg PHP4320/MWh (IEMOP
+Serranilla Bank,,,national,,39.9,,,2,—,—
+Micronesia,,,national,,40.3,,,7,—,—
+Montserrat,,,national,,40.3,,,1,—,—
+Libya,20.1,2.3,national,0.0,40.3,-40.3,,1,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+Chile,54.9,6.3,national,95.0,40.4,54.6,57.0,15,Direct Research,CMg May 2025 ~CLP90.7/kWh industrial (Intratec
+Antigua and Barb.,,,national,,40.6,,,1,—,—
+Niue,,,national,,40.6,,,9,—,—
+Bulgaria,22.1,2.5,national,115.9,40.6,75.3,65.0,1,EMBER Exchange,EU day-ahead auction price
+Clipperton I.,,,national,,40.8,,,8,—,—
+Egypt,117.2,13.4,national,12.2,40.8,-28.6,-234.0,1,GlobalPetro Retail,Retail price × 0.40
+St. Kitts and Nevis,,,national,,40.8,,,1,—,—
+Colombia,50.2,5.7,national,34.0,40.9,-6.9,-20.0,2,Direct Research,XM Jul 2025 avg COP138/kWh (xm.com.co
+Papua New Guinea,2.7,0.3,national,350.0,41.0,309.0,88.0,3,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+Netherlands,73.7,8.4,national,94.6,41.2,53.3,56.0,1,EMBER Exchange,EU day-ahead auction price
+St-Barthélemy,,,national,,41.6,,,1,—,—
+Sint Maarten,,,national,,41.8,,,1,—,—
+St-Martin,,,national,,41.8,,,1,—,—
+Cyprus U.N. Buffer Zone,,,national,,41.8,,,1,—,—
+Finland,54.9,6.3,national,43.4,41.9,1.6,4.0,1,EMBER Exchange,EU day-ahead auction price
+Sweden,87.1,9.9,national,46.0,41.9,4.2,9.0,1,EMBER Exchange,EU day-ahead auction price
+Anguilla,,,national,,41.9,,,1,—,—
+U.S. Virgin Is.,,,national,,42.0,,,1,—,—
+Akrotiri,,,national,,42.1,,,1,—,—
+Serbia,22.1,2.5,national,127.6,42.2,85.4,67.0,1,EMBER Exchange,EU day-ahead auction price
+Faeroe Is.,,,national,,42.2,,,1,—,—
+USNB Guantanamo Bay,,,national,,42.2,,,2,—,—
+U.S. Minor Outlying Is.,,,national,,42.3,,,2,—,—
+Italy,201.0,22.9,national,131.5,42.4,89.1,68.0,1,EMBER Exchange,EU day-ahead auction price
+British Virgin Is.,,,national,,42.6,,,1,—,—
+Trinidad and Tobago,6.4,0.7,national,32.7,43.0,-10.3,-32.0,1,GlobalPetro Retail,Retail price × 0.60
+Fr. S. Antarctic Lands,,,national,,44.3,,,1,—,—
+Honduras,6.4,0.7,national,129.2,44.7,84.5,65.0,2,GlobalPetro Retail,Retail price × 0.55
+Brazil,30.2,3.4,BR-N,27.0,47.1,-20.1,-74.0,5,Regional Zone,CCEE PLD N 2025
+Nicaragua,3.0,0.3,national,90.0,47.5,42.5,47.0,2,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+North Macedonia,4.4,0.5,national,140.2,50.8,89.4,64.0,1,EMBER Exchange,EU day-ahead auction price
+Albania,5.0,0.6,national,63.5,51.0,12.5,20.0,1,GlobalPetro Retail,Retail price × 0.50
+Cyprus,3.0,0.3,national,220.0,52.2,167.8,76.0,1,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+Kosovo,3.7,0.4,national,90.0,54.0,36.0,40.0,1,Direct Research,ALPEX ~€90/MWh
+Guatemala,8.0,0.9,national,150.0,54.6,95.4,64.0,1,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+Ecuador,18.1,2.1,national,42.5,55.9,-13.4,-31.0,1,GlobalPetro Retail,Retail price × 0.45
+Fiji,0.6,0.1,national,100.0,76.2,23.8,24.0,16,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+Jamaica,2.0,0.2,national,210.0,112.3,97.7,47.0,2,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+New Caledonia,2.0,0.2,national,120.0,117.5,2.5,2.0,1,Direct Research,"French territory, diesel/nickel"
+Guyana,0.7,0.1,national,85.0,159.2,-74.2,-87.0,1,Direct Research,GPL tariff ~$190 × 0.45
+Vanuatu,0.0,0.0,national,450.0,201.0,249.0,55.0,1,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
+Bahamas,1.3,0.2,national,260.0,374.4,-114.4,-44.0,2,Google WS Estimate,WholesaleEstimates.csv grid-class ratio
