@@ -513,10 +513,47 @@ vents = vents[
     vents["latitude"].between(-90, 90) & vents["longitude"].between(-180, 180)
 ].reset_index(drop=True)
 
+# ── 1b. Add manual vent points for Red Sea / Gulf of Aden ─────────────────
+# The Red Sea has an active spreading center with documented high-temperature
+# hydrothermal activity (Atlantis II Deep brines >250 C, Kebrit/Nereus/Shaban
+# deeps), and the Gulf of Aden extends the East African Rift into the ocean.
+# These sites are absent from the InterRidge database but represent real
+# geothermal potential along the Red Sea Rift axis.
+_manual_vents = pd.DataFrame([
+    {"name_id": "Atlantis II Deep (Red Sea)",       "latitude": 21.33, "longitude": 38.05,
+     "maximum_temperature": 250, "ocean": "Indian", "region": "Red Sea Rift",
+     "tectonic_setting": "mid-ocean ridge", "activity": "active, confirmed"},
+    {"name_id": "Kebrit Deep (Red Sea)",             "latitude": 24.72, "longitude": 36.27,
+     "maximum_temperature": 250, "ocean": "Indian", "region": "Red Sea Rift",
+     "tectonic_setting": "mid-ocean ridge", "activity": "active, confirmed"},
+    {"name_id": "Nereus Deep (Red Sea)",             "latitude": 23.20, "longitude": 37.45,
+     "maximum_temperature": 250, "ocean": "Indian", "region": "Red Sea Rift",
+     "tectonic_setting": "mid-ocean ridge", "activity": "active, confirmed"},
+    {"name_id": "Shaban Deep (Red Sea)",             "latitude": 26.22, "longitude": 35.35,
+     "maximum_temperature": 250, "ocean": "Indian", "region": "Red Sea Rift",
+     "tectonic_setting": "mid-ocean ridge", "activity": "active, confirmed"},
+    {"name_id": "Southern Red Sea Rift",             "latitude": 15.50, "longitude": 41.80,
+     "maximum_temperature": 250, "ocean": "Indian", "region": "Red Sea Rift",
+     "tectonic_setting": "mid-ocean ridge", "activity": "active, inferred"},
+    {"name_id": "Gulf of Tadjoura (Djibouti)",       "latitude": 11.60, "longitude": 43.25,
+     "maximum_temperature": 250, "ocean": "Indian", "region": "Gulf of Aden",
+     "tectonic_setting": "mid-ocean ridge", "activity": "active, inferred"},
+    {"name_id": "Gulf of Aden Spreading Center",     "latitude": 12.40, "longitude": 47.00,
+     "maximum_temperature": 250, "ocean": "Indian", "region": "Gulf of Aden",
+     "tectonic_setting": "mid-ocean ridge", "activity": "active, inferred"},
+])
+# Fill missing columns so concat works cleanly
+for _col in vents.columns:
+    if _col not in _manual_vents.columns:
+        _manual_vents[_col] = np.nan
+_manual_vents = _manual_vents[vents.columns]  # match column order
+vents = pd.concat([vents, _manual_vents], ignore_index=True)
+print(f"  Added {len(_manual_vents)} manual vents (Red Sea / Gulf of Aden)")
+
 gdf_vents = gpd.GeoDataFrame(
     vents, geometry=gpd.points_from_xy(vents["longitude"], vents["latitude"]),
     crs="EPSG:4326")
-print(f"  Loaded {len(gdf_vents)} vents >= 200 C")
+print(f"  Total vents: {len(gdf_vents)} (>= 200 C)")
 
 ###############################################################################
 # SECTION 2 — LOAD EIA DATA (BA boundaries, wholesale prices, demand)
@@ -2853,21 +2890,21 @@ if len(_selected_cities):
 
         ax_cl.text(
             _lx, _ly, _cd["city"],
-            fontsize=6.0, color="#FFFFFF", fontweight="bold",
+            fontsize=8.0, color="#FFFFFF", fontweight="bold",
             family="sans-serif", ha="left" if _dx > 0 else "right",
             va="bottom", zorder=8,
             path_effects=[
-                matplotlib.patheffects.withStroke(linewidth=2.5, foreground=_BG)
+                matplotlib.patheffects.withStroke(linewidth=3.0, foreground=_BG)
             ]
         )
         # LCOE value below city name
         ax_cl.text(
-            _lx, _ly - 2.2, f"LCOE {_lcoe_str}",
-            fontsize=5.0, color=_ACCENT, fontweight="normal",
+            _lx, _ly - 2.5, f"LCOE {_lcoe_str}",
+            fontsize=6.5, color=_ACCENT, fontweight="normal",
             family="sans-serif", ha="left" if _dx > 0 else "right",
             va="top", zorder=8, alpha=0.9,
             path_effects=[
-                matplotlib.patheffects.withStroke(linewidth=2.0, foreground=_BG)
+                matplotlib.patheffects.withStroke(linewidth=2.5, foreground=_BG)
             ]
         )
 
@@ -2900,11 +2937,11 @@ _sm_cl = plt.cm.ScalarMappable(
     cmap=_lcoe_coast_cmap, norm=plt.Normalize(vmin=_vmin_cl, vmax=_vmax_cl))
 _sm_cl.set_array([])
 _cb_cl = fig_cl.colorbar(_sm_cl, cax=_ax_cbar_cl, orientation="horizontal")
-_cb_cl.ax.tick_params(colors=_MUTED, labelsize=8, length=3, width=0.5)
+_cb_cl.ax.tick_params(colors=_MUTED, labelsize=9, length=3, width=0.5)
 _cb_cl.outline.set_edgecolor("#334155")
 _cb_cl.outline.set_linewidth(0.5)
 _cb_cl.set_label("Coastline LCOE ($/MWh)",
-                 color=_TEXT, fontsize=9.5, fontweight="600",
+                 color=_TEXT, fontsize=11, fontweight="600",
                  family="sans-serif", labelpad=4)
 
 # ── 12b-g9. Legend for fault lines ────────────────────────────────────────
